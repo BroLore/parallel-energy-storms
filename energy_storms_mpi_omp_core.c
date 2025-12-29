@@ -1,7 +1,10 @@
+#include <float.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <math.h>
 #include "energy_storms.h"
+#include <omp.h>
+#include <stdbool.h>
 
 /* THIS FUNCTION CAN BE MODIFIED */
 /* Function to update a single position of the layer */
@@ -15,21 +18,24 @@ static void update( float *layer, int layer_size, int k, int pos, float energy )
     distance = distance + 1;
 
     /* 3. Square root of the distance */
-    /* NOTE: Real world atenuation typically depends on the square of the distance.
+    /* NOTE: Real world attenuation typically depends on the square of the distance.
        We use here a tailored equation that affects a much wider range of cells */
-    float atenuacion = sqrtf( (float)distance );
+    float attenuation = sqrtf( (float)distance );
 
     /* 4. Compute attenuated energy */
-    float energy_k = energy / layer_size / atenuacion;
+    float energy_k = energy / layer_size / attenuation;
 
     /* 5. Do not add if its absolute value is lower than the threshold */
     if ( energy_k >= THRESHOLD / layer_size || energy_k <= -THRESHOLD / layer_size )
+    {
         layer[k] = layer[k] + energy_k;
+    }
 }
 
 
 void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *positions) {
     int i, j, k;
+
     /* 3. Allocate memory for the layer and initialize to zero */
     float *layer = (float *)malloc( sizeof(float) * layer_size );
     float *layer_copy = (float *)malloc( sizeof(float) * layer_size );
@@ -57,10 +63,9 @@ void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *po
                 update( layer, layer_size, k, position, energy );
             }
         }
-
         /* 4.2. Energy relaxation between storms */
         /* 4.2.1. Copy values to the ancillary array */
-        for( k=0; k<layer_size; k++ ) 
+        for( k=0; k<layer_size; k++ )
             layer_copy[k] = layer[k];
 
         /* 4.2.2. Update layer using the ancillary values.

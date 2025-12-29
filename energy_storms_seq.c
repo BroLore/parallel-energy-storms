@@ -37,7 +37,7 @@ int main(int argc, char *argv[]) {
         exit( EXIT_FAILURE );
     }
 
-    int layer_size = atoi( argv[1] );
+    int layer_size = atoi( argv[1] ); //dimensione della superficie in numero di celle
     int num_storms = argc-2;
     Storm* storms = (Storm*) malloc(sizeof(Storm)*num_storms);
 
@@ -46,8 +46,8 @@ int main(int argc, char *argv[]) {
         storms[i-2] = read_storm_file( argv[i] );
 
     /* 1.3. Intialize maximum levels to zero */
-    float maximum[ num_storms ];
-    int positions[ num_storms ];
+    float maximum[ num_storms ]; //Massimi dopo ogni singole waves (maximum[1] è il valore massimo in joule dopo la seconda ondata)
+    int positions[ num_storms ]; //Posizioni dei massimi (positions[1] è la posizione del massimo dopo la prima ondata)
     for (i=0; i<num_storms; i++) {
         maximum[i] = 0.0f;
         positions[i] = 0;

@@ -45,7 +45,7 @@ help:
 		@echo
 		@echo "make energy_storms_seq		   Build only the sequential version"
 		@echo "make energy_storms_mpi_omp	   Build only the MPI+OpenMP version"
-		@echo "make energy_storms_cuda		  Build only the CUDA version"
+		@echo "make energy_storms_cuda		   Build only the CUDA version"
 
 energy_storms_core.o: energy_storms_core.c energy_storms.h
 		$(CC) $(DEBUG) -c $< $(LIBS) -o $@

@@ -75,7 +75,7 @@ int main(int argc, char *argv[]) {
     if ( rank == 0 ) {
 	    /* 6. DEBUG: Plot the result (only for layers up to 35 points) */
 	    #ifdef DEBUG
-	    debug_print( layer_size, layer, positions, maximum, num_storms );
+	    debug_print( layer_size, layer, positions, maximum, num_storms ); //BUG: layer variable in not defined in the scope (is inside the core function)
 	    #endif
 
 	    /* 7. Results output, used by the Tablon online judge software */

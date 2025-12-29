@@ -6,6 +6,14 @@
 /* THIS FUNCTION CAN BE MODIFIED */
 /* Function to update a single position of the layer */
 static void update( float *layer, int layer_size, int k, int pos, float energy ) {
+    /* Inputs:
+     *      - *layer: puntatore al layer(array di float)
+     *      - layer_size: dimesione array
+     *      - k: posizione della cella da aggiornare
+     *      - pos: posizione della collisione
+     *      - energy: energia della collisione sulla posizione d'impatto
+    */
+
     /* 1. Compute the absolute value of the distance between the
         impact position and the k-th position of the layer */
     int distance = pos - k;
@@ -53,7 +61,7 @@ void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *po
         /* 4.2.1. Copy values to the ancillary array */
         for( k=0; k<layer_size; k++ ) 
             layer_copy[k] = layer[k];
-
+        //NOTE: Layer copy è solo in lettura
         /* 4.2.2. Update layer using the ancillary values.
                   Skip updating the first and last positions */
         for( k=1; k<layer_size-1; k++ )
