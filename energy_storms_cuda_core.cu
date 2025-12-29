@@ -23,8 +23,10 @@ static void update( float *layer, int layer_size, int k, int pos, float energy )
     float energy_k = energy / layer_size / atenuacion;
 
     /* 5. Do not add if its absolute value is lower than the threshold */
-    if ( energy_k >= THRESHOLD / layer_size || energy_k <= -THRESHOLD / layer_size )
-        layer[k] = layer[k] + energy_k;
+    if ( energy_k >= THRESHOLD / layer_size || energy_k <= -THRESHOLD / layer_size ) {
+        #pragma omp atomic
+        layer[k] += energy_k;
+    }
 }
 
 
@@ -52,6 +54,7 @@ void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *po
             int position = storms[i].posval[j*2];
 
             /* For each cell in the layer */
+            #pragma omp parallel for private(k)
             for( k=0; k<layer_size; k++ ) {
                 /* Update the energy value for the cell */
                 update( layer, layer_size, k, position, energy );
