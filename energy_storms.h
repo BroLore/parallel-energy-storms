@@ -11,7 +11,7 @@ static double cp_Wtime(){
     return tv.tv_sec + 1.0e-6 * tv.tv_usec;
 }
 
-#define THRESHOLD    0.001f
+#define THRESHOLD    310.001f
 
 /* Structure used to store data for one storm of particles */
 typedef struct {

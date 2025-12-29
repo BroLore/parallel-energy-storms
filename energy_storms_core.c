@@ -4,8 +4,13 @@
 #include "energy_storms.h"
 
 /* THIS FUNCTION CAN BE MODIFIED */
-/* Function to update a single position of the layer */
-static void update( float *layer, int layer_size, int k, int pos, float energy ) {
+
+/* Function to update a single position of the layer
+ * Output:
+ *   - 1: if the trashold is not been satisfied
+ *   - 0: otherwise
+ */
+static int update( float *layer, int layer_size, int k, int pos, float energy ) {
     /* 1. Compute the absolute value of the distance between the
         impact position and the k-th position of the layer */
     int distance = pos - k;
@@ -23,8 +28,12 @@ static void update( float *layer, int layer_size, int k, int pos, float energy )
     float energy_k = energy / layer_size / atenuacion;
 
     /* 5. Do not add if its absolute value is lower than the threshold */
-    if ( energy_k >= THRESHOLD / layer_size || energy_k <= -THRESHOLD / layer_size )
+    if ( energy_k >= THRESHOLD / layer_size || energy_k <= -THRESHOLD / layer_size ) {
         layer[k] = layer[k] + energy_k;
+        return 0;
+    }
+    
+    return 1;
 }
 
 
@@ -43,9 +52,23 @@ void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *po
             int position = storms[i].posval[j*2];
 
             /* For each cell in the layer */
-            for( k=0; k<layer_size; k++ ) {
+            //for( k=0; k<layer_size; k++ ) {
                 /* Update the energy value for the cell */
-                update( layer, layer_size, k, position, energy );
+            //    update( layer, layer_size, k, position, energy );
+            //}
+            
+            update( layer, layer_size, position, position, energy );
+            for( k=1; position-k >= 0; k++ ) {
+                if (update( layer, layer_size, position-k, position, energy )) {
+                    printf("left trash met at pos: %d", position-k);
+                    break;
+                }
+            }
+            for( k=1; position+k < layer_size; k++ ) {
+                if (update( layer, layer_size, position+k, position, energy )) {
+                    printf("right trash met at pos: %d", position+k);
+                    break;
+                }
             }
         }
 
