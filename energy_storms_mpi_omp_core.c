@@ -26,9 +26,8 @@ static void update( float *layer, int layer_size, int k, int pos, float energy )
     float energy_k = energy / layer_size / attenuation;
 
     /* 5. Do not add if its absolute value is lower than the threshold */
-    if ( energy_k >= THRESHOLD / layer_size || energy_k <= -THRESHOLD / layer_size )
-    {
-        layer[k] = layer[k] + energy_k;
+    if ( energy_k >= THRESHOLD / layer_size || energy_k <= -THRESHOLD / layer_size ) {
+        layer[k] += energy_k;
     }
 }
 
@@ -51,6 +50,8 @@ void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *po
 
         /* 4.1. Add impacts energies to layer cells */
         /* For each particle */
+
+        #pragma omp parallel for private(k) reduction(+:layer[:layer_size])
         for( j=0; j<storms[i].size; j++ ) {
             /* Get impact energy (expressed in thousandths) */
             float energy = (float)storms[i].posval[j*2+1] * 1000;
