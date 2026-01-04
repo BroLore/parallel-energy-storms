@@ -48,10 +48,10 @@ help:
 		@echo "make energy_storms_cuda		   Build only the CUDA version"
 
 energy_storms_core.o: energy_storms_core.c energy_storms.h
-		$(CC) $(DEBUG) -c $< $(LIBS) -o $@
+		$(CC) $(DEBUG) $(SEQ_EXTRA_CFLAGS) -c $< $(LIBS) -o $@
 
 energy_storms_seq: energy_storms_seq.c energy_storms.h energy_storms_core.o
-		$(CC) $(DEBUG) $< energy_storms_core.o $(LIBS) -o $@
+		$(CC) $(DEBUG) $(SEQ_EXTRA_CFLAGS) $< energy_storms_core.o $(LIBS) -o $@
 
 energy_storms_mpi_omp_core.o: energy_storms_mpi_omp_core.c energy_storms.h
 		$(MPICC) $(DEBUG) $(OMPFLAG) $(MPI_OMP_EXTRA_CFLAGS) -c $< $(LIBS) $(MPI_OMP_EXTRA_LIBS) -o $@
