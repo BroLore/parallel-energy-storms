@@ -10,7 +10,7 @@ MPIRUN_FLAGS = -np $(MPI_PROCS) \
 # Flags for MPI+OpenMP code
 # Uncomment and add extra flags if you need them
 #SEQ_EXTRA_CFLAGS     =
-#MPI_OMP_EXTRA_CFLAGS =
+MPI_OMP_EXTRA_CFLAGS = -O3 -march=native
 #MPI_OMP_EXTRA_LIBS   =
 
 # Flags for CUDA code
