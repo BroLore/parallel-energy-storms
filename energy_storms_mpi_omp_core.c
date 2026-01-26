@@ -5,6 +5,7 @@
 #include "energy_storms.h"
 #include <omp.h>
 #include <stdbool.h>
+#include <mpi.h>
 
 /* THIS FUNCTION CAN BE MODIFIED */
 /* Function to update a single position of the layer */
@@ -45,10 +46,14 @@ void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *po
     for( k=0; k<layer_size; k++ ) layer[k] = 0.0f;
     for( k=0; k<layer_size; k++ ) layer_copy[k] = 0.0f;
     
+    int my_rank, comm_sz;
+    MPI_Comm_size(MPI_COMM_WORLD, &comm_sz);
+    MPI_Comm_rank(MPI_COMM_WORLD, &my_rank);
 
-    for( i=0; i<num_storms; i++) {
-
-        #pragma omp parallel for private(k) reduction(+:layer[:layer_size])
+    //for( i=0; i<num_storms; i++) {
+    i=my_rank;
+    {
+        //#pragma omp parallel for private(k) reduction(+:layer[:layer_size])
         for( j=0; j<storms[i].size; j++ ) {
             float energy = (float)storms[i].posval[j*2+1] * 1000; 
             float layer_energy = energy / layer_size;
@@ -62,11 +67,16 @@ void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *po
         /* 4.2.1. Copy values to the ancillary array */
         for( k=0; k<layer_size; k++ )
             layer_copy[k] = layer[k];
-
         /* 4.2.2. Update layer using the ancillary values.
-                  Skip updating the first and last positions */
+        Skip updating the first and last positions */
         for( k=1; k<layer_size-1; k++ )
-            layer[k] = ( layer_copy[k-1] + layer_copy[k] + layer_copy[k+1] ) / 3;
+            layer[k] = ( layer_copy[k-1] + layer_copy[k] + layer_copy[k+1] ) / 3;        
+    
+    
+        if(my_rank!=2) MPI_Reduce(layer_copy, layer, layer_size, MPI_FLOAT, MPI_SUM, 1, MPI_COMM_WORLD);
+        if(my_rank!=0) MPI_Reduce(layer_copy, layer, layer_size, MPI_FLOAT, MPI_SUM, 2, MPI_COMM_WORLD);
+
+
 
         /* 4.3. Locate the maximum value in the layer, and its position */
         for( k=1; k<layer_size-1; k++ ) {
@@ -78,5 +88,16 @@ void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *po
                 }
             }
         }
+        /*
+        if (my_rank == 0) {
+            MPI_Recv(&maximum[1], 1, MPI_FLOAT, 1, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);//from 1
+            MPI_Recv(&maximum[2], 1, MPI_FLOAT, 2, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);//from 2
+            MPI_Recv(&positions[1], 1, MPI_INT, 1, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);//from 1
+            MPI_Recv(&positions[2], 1, MPI_INT, 2, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);//from 2
+        }else{
+            MPI_Send(&maximum[i], 1, MPI_FLOAT, 0, 0, MPI_COMM_WORLD);
+            MPI_Send(&positions[i], 1, MPI_FLOAT, 0, 0, MPI_COMM_WORLD);
+        }
+        */
     }
 }
