@@ -16,7 +16,7 @@ static void update( float *layer, int k, int pos, float layer_energy, float laye
 
     /* 2. Impact cell has a distance value of 1 */
     distance = distance + 1;
-    
+
     /* 3. Square root of the distance */
     /* NOTE: Real world atenuation typically depends on the square of the distance.
        We use here a tailored equation that affects a much wider range of cells */
@@ -36,8 +36,8 @@ void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *po
     float layer_threshold = THRESHOLD / layer_size;
 
 
-    float *layer = (float *)malloc( sizeof(float) * layer_size );
-    float *layer_copy = (float *)malloc( sizeof(float) * layer_size );
+    float *layer = (float *)malloc(sizeof(float) * layer_size );
+    float *layer_copy = (float *)malloc(sizeof(float) * layer_size );
     if ( layer == NULL || layer_copy == NULL ) {
         fprintf(stderr,"Error: Allocating the layer memory\n");
         exit( EXIT_FAILURE );
@@ -48,13 +48,14 @@ void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *po
 
     for( i=0; i<num_storms; i++) {
 
-        #pragma omp parallel for private(k) reduction(+:layer[:layer_size])
-        for( j=0; j<storms[i].size; j++ ) {
-            float energy = (float)storms[i].posval[j*2+1] * 1000; 
-            float layer_energy = energy / layer_size;
-            int position = storms[i].posval[j*2]; 
+        #pragma omp parallel for private(j)
+        for( k=0; k<layer_size; k++ ) {
+            for( j=0; j<storms[i].size; j++ ) {
+                float energy = (float)storms[i].posval[j*2+1] * 1000; 
+                float layer_energy = energy / layer_size;
+                int position = storms[i].posval[j*2]; 
 
-            for( k=0; k<layer_size; k++ ) {
+            
                 update( layer, k, position, layer_energy, layer_threshold );
             }
         }
