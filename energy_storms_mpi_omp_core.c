@@ -7,6 +7,14 @@
 #include <stdbool.h>
 #include <mpi.h>
 
+static void array_print(int* arr, int size) {
+    printf("[ ");
+    for(int i=0; i < size-1; i++) {
+        printf("%d, ", arr[i]);
+    }
+    printf("%d ]\n", arr[size-1]);
+}
+
 static void update( float *layer, int k, int pos, float layer_energy, float layer_threshold ) {
     int distance = pos - k;
     if ( distance < 0 ) distance = - distance;
@@ -35,26 +43,31 @@ void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *po
     MPI_Comm_size(MPI_COMM_WORLD, &comm_sz);
     MPI_Comm_rank(MPI_COMM_WORLD, &my_rank);
 
+    // - Storms Sharing Calculations
+    int proc_local_num_storms[comm_sz], proc_local_start[comm_sz], proc_local_end[comm_sz];
+
     int local_base_num_storms = num_storms/comm_sz;
     int remainder = num_storms % comm_sz;
-
-    int proc_local_num_storms[comm_sz], proc_local_start[comm_sz], proc_local_end[comm_sz];
     
     for (int p=0; p < comm_sz; p++) {
-        if (my_rank < remainder) {
-            proc_local_start[p] = my_rank * (local_base_num_storms + 1);
-            proc_local_end[p]   = proc_local_start[p] + local_base_num_storms + 1;
+        if (p < remainder) {
+            proc_local_start[p]      = p * (local_base_num_storms + 1);
+            proc_local_end[p]        = proc_local_start[p] + local_base_num_storms + 1;
             proc_local_num_storms[p] = proc_local_end[p] - proc_local_start[p];
         }
         else {
-            proc_local_start[p] = remainder * (local_base_num_storms + 1) + (my_rank - remainder) * local_base_num_storms;
-            proc_local_end[p]   = proc_local_start[p] + local_base_num_storms;
+            proc_local_start[p]      = remainder * (local_base_num_storms + 1) + (p - remainder) * local_base_num_storms;
+            proc_local_end[p]        = proc_local_start[p] + local_base_num_storms;
             proc_local_num_storms[p] = proc_local_end[p] - proc_local_start[p];
         }
     }
 
+    // - Layer Update
     float* local_layers = (float*)calloc(proc_local_num_storms[my_rank] * layer_size, sizeof(float));
-    
+    if ( local_layers == NULL ) {
+        fprintf(stderr,"Error: Allocating the layer memory\n");
+        exit( EXIT_FAILURE );
+    }
     for(int i=0; i<proc_local_num_storms[my_rank]; i++) {
         int current_storm = proc_local_start[my_rank] + i;
 
@@ -64,7 +77,7 @@ void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *po
             int position = storms[current_storm].posval[j*2]; 
             
             for( k=0; k<layer_size; k++ ) {
-                update( local_layers + (i * layer_size), k, position, layer_energy, layer_threshold );
+                update( local_layers + i * layer_size, k, position, layer_energy, layer_threshold );
             }
         }
     }
@@ -73,23 +86,20 @@ void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *po
     if (my_rank == 0) {
         all_layers = (float*)calloc(num_storms*layer_size, sizeof(float)); 
     }
+    
+    int displs[comm_sz], recvcounts[comm_sz];
+    for (int p = 0; p < comm_sz; p++) {
+        recvcounts[p] = layer_size * proc_local_num_storms[p];
+        displs[p] = proc_local_start[p] * layer_size; 
+    }
 
-    int proc_send_buff_size[comm_sz];
-    for (int p=0; p<comm_sz; p++) {
-        proc_send_buff_size[p] = layer_size * proc_local_num_storms[p];
-    }
-    int proc_send_buff_starts[comm_sz];
-    proc_send_buff_starts[0] = 0;
-    for (int p=0; p<comm_sz-1; p++) {
-        proc_send_buff_starts[p+1] = proc_local_num_storms[p];
-    }
     MPI_Gatherv(
         local_layers,
         layer_size * proc_local_num_storms[my_rank],
         MPI_FLOAT,
         all_layers,
-        proc_send_buff_size,
-        proc_send_buff_starts,
+        recvcounts,
+        displs,
         MPI_FLOAT,
         0,
         MPI_COMM_WORLD
