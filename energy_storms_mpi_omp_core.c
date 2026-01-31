@@ -48,16 +48,18 @@ void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *po
 
     for( i=0; i<num_storms; i++) {
 
-        #pragma omp parallel for private(k) reduction(+:layer[:layer_size])
-        for( j=0; j<storms[i].size; j++ ) {
-            float energy = (float)storms[i].posval[j*2+1] * 1000; 
-            float layer_energy = energy / layer_size;
-            int position = storms[i].posval[j*2]; 
+        #pragma omp parallel for private(k, j)
+        for( k=0; k<layer_size; k++ ) {
+            for( j=0; j<storms[i].size; j++ ) {
+                float energy = (float)storms[i].posval[j*2+1] * 1000; 
+                float layer_energy = energy / layer_size;
+                int position = storms[i].posval[j*2]; 
 
-            for( k=0; k<layer_size; k++ ) {
+            
                 update( layer, k, position, layer_energy, layer_threshold );
             }
         }
+        
         /* 4.2. Energy relaxation between storms */
         /* 4.2.1. Copy values to the ancillary array */
         for( k=0; k<layer_size; k++ )
