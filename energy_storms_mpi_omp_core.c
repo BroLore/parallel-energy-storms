@@ -16,30 +16,35 @@ static void update( float *layer, int k, int pos, float layer_energy, float laye
     // Compute Distance: absolute value of the distance between the impact position and the k-th position of the layer
     int distance = abs(pos - relative_k) + 1;
 
-    
     // Compute Atenuacion: Real world atenuation typically depends on the square of the distance.
     float atenuacion = sqrtf( (float)distance );
     float energy_k = layer_energy / atenuacion;
 
     // Do not add if its absolute value is lower than the threshold
-    if ( energy_k >= layer_threshold || energy_k <= -layer_threshold )
-        layer[k] += energy_k;
+    if ( energy_k >= layer_threshold || energy_k <= -layer_threshold ) {
+        layer[k] = energy_k;
+    }
 }
 
-void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *positions) {
+static void storm_pre_normalization(Storm storm, int layer_size, float* storm_norm_energies, int* storm_positions) {
+
+    #pragma omp parallel for
+    for( int i=0; i<storm.size; i++ ) {
+        storm_norm_energies[i] = (float)(storm.posval[i*2+1] * 1000) / layer_size; 
+        storm_positions[i]     = storm.posval[i*2];
+    }
+}
+
+void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *positions, int my_rank, int comm_sz ) {
     
     // - VARIABLES DECLARATION
-    int i, j, k;
+    int i, j, k, err1, err2;
     float layer_threshold = THRESHOLD / layer_size;
-
-    int my_rank, comm_sz;
-    MPI_Comm_size(MPI_COMM_WORLD, &comm_sz);
-    MPI_Comm_rank(MPI_COMM_WORLD, &my_rank);
 
     // - LAYER ALLOCATION
     float *layer, *layer_copy;
-    int err1 = posix_memalign((void**)&layer,      64, layer_size * sizeof(float));
-    int err2 = posix_memalign((void**)&layer_copy, 64, layer_size * sizeof(float));
+    err1 = posix_memalign((void**)&layer,      64, layer_size * sizeof(float));
+    err2 = posix_memalign((void**)&layer_copy, 64, layer_size * sizeof(float));
     
     if ( err1 != 0 || err2 != 0 ) {
         perror("Error: Allocating the layer memory\n");
@@ -68,8 +73,10 @@ void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *po
     
     // - LAYER CHUNK ALLOCATION
     float *layer_chunk;
-    err1 = posix_memalign((void**)&layer_chunk, 64, proc_chunk_size[my_rank] * sizeof(float));
-    if ( err1 != 0 || err2 != 0 ) {
+    float *buffer_chunk;
+    err1 = posix_memalign((void**)&layer_chunk,  64, proc_chunk_size[my_rank] * sizeof(float));
+    err2 = posix_memalign((void**)&buffer_chunk, 64, proc_chunk_size[my_rank] * sizeof(float));
+    if ( err1 != 0 || err2 != 0) {
         perror("Error: Allocating the layer memory\n");
         exit( EXIT_FAILURE );
     }
@@ -77,6 +84,18 @@ void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *po
 
     // - COMPUTE LOCAL IMPACTS
     for( i=0; i<num_storms; i++) {
+        
+        int* storm_positions;
+        float* storm_norm_energies;
+        err1 = posix_memalign((void**)&storm_positions,     64, storms[i].size * sizeof(int));
+        err2 = posix_memalign((void**)&storm_norm_energies, 64, storms[i].size * sizeof(float));
+        if ( err1 != 0 || err2 != 0 ) {
+            perror("Error: Allocating the layer memory\n");
+            exit( EXIT_FAILURE );
+        }
+
+        storm_pre_normalization(storms[i], layer_size, storm_norm_energies, storm_positions);
+
         MPI_Scatterv(
             layer,
             proc_chunk_size,
@@ -89,16 +108,16 @@ void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *po
             MPI_COMM_WORLD
         );
 
-        #pragma omp parallel for private(k, j)
-        for( k=0; k<proc_chunk_size[my_rank]; k++ ) {
-            int relative_k = k + proc_start[my_rank];
+        for( j=0; j<storms[i].size; j++ ) {
+
+            for( k=0; k<proc_chunk_size[my_rank]; k++ ) {
+                int relative_k = k + proc_start[my_rank];
+                update( buffer_chunk, k, storm_positions[j], storm_norm_energies[j], layer_threshold, relative_k );                
+            }
             
-            for( j=0; j<storms[i].size; j++ ) {
-                float energy = (float)storms[i].posval[j*2+1] * 1000; 
-                float layer_energy = energy / layer_size;
-                int position = storms[i].posval[j*2]; 
-            
-                update( layer_chunk, k, position, layer_energy, layer_threshold, relative_k );
+            #pragma parallel omp simd
+            for( k=0; k<proc_chunk_size[my_rank]; k++ ) {
+                layer_chunk[k] += buffer_chunk[k];
             }
         }
 
