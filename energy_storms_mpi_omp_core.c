@@ -2,66 +2,119 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <math.h>
-#include "energy_storms.h"
-#include <omp.h>
 #include <stdbool.h>
+#include <string.h>
 
-/* THIS FUNCTION CAN BE MODIFIED */
+#include "energy_storms.h"
+
+#include <mpi.h>
+#include <omp.h>
+
 /* Function to update a single position of the layer */
-static void update( float *layer, int k, int pos, float layer_energy, float layer_threshold ) {
-    /* 1. Compute the absolute value of the distance between the
-        impact position and the k-th position of the layer */
-    int distance = pos - k;
-    if ( distance < 0 ) distance = - distance;
-
-    /* 2. Impact cell has a distance value of 1 */
-    distance = distance + 1;
+static void update( float *layer, int k, int pos, float layer_energy, float layer_threshold, int relative_k ) {
     
-    /* 3. Square root of the distance */
-    /* NOTE: Real world atenuation typically depends on the square of the distance.
-       We use here a tailored equation that affects a much wider range of cells */
-    float atenuacion = sqrtf( (float)distance );
+    // Compute Distance: absolute value of the distance between the impact position and the k-th position of the layer
+    int distance = abs(pos - relative_k) + 1;
 
-    /* 4. Compute attenuated energy */
+    
+    // Compute Atenuacion: Real world atenuation typically depends on the square of the distance.
+    float atenuacion = sqrtf( (float)distance );
     float energy_k = layer_energy / atenuacion;
 
-    /* 5. Do not add if its absolute value is lower than the threshold */
+    // Do not add if its absolute value is lower than the threshold
     if ( energy_k >= layer_threshold || energy_k <= -layer_threshold )
-        layer[k] = layer[k] + energy_k;
+        layer[k] += energy_k;
 }
 
-
 void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *positions) {
+    
+    // - VARIABLES DECLARATION
     int i, j, k;
     float layer_threshold = THRESHOLD / layer_size;
 
+    int my_rank, comm_sz;
+    MPI_Comm_size(MPI_COMM_WORLD, &comm_sz);
+    MPI_Comm_rank(MPI_COMM_WORLD, &my_rank);
 
-    float *layer = (float *)malloc( sizeof(float) * layer_size );
-    float *layer_copy = (float *)malloc( sizeof(float) * layer_size );
-    if ( layer == NULL || layer_copy == NULL ) {
-        fprintf(stderr,"Error: Allocating the layer memory\n");
+    // - LAYER ALLOCATION
+    float *layer, *layer_copy;
+    int err1 = posix_memalign((void**)&layer,      64, layer_size * sizeof(float));
+    int err2 = posix_memalign((void**)&layer_copy, 64, layer_size * sizeof(float));
+    
+    if ( err1 != 0 || err2 != 0 ) {
+        perror("Error: Allocating the layer memory\n");
         exit( EXIT_FAILURE );
     }
-    for( k=0; k<layer_size; k++ ) layer[k] = 0.0f;
-    for( k=0; k<layer_size; k++ ) layer_copy[k] = 0.0f;
+    memset(layer, 0.0f, layer_size * sizeof(float));
     
+    // - CHUNK CALCULATIONS
+    int proc_chunk_size[comm_sz], proc_start[comm_sz], proc_end[comm_sz];
 
+    const int base_chunk_size = layer_size/comm_sz;
+    const int remainder = layer_size % comm_sz;
+    
+    for (int p=0; p < comm_sz; p++) {
+        if (p < remainder) {
+            proc_start[p]      = p * (base_chunk_size + 1);
+            proc_end[p]        = proc_start[p] + base_chunk_size + 1;
+            proc_chunk_size[p] = proc_end[p] - proc_start[p];
+        }
+        else {
+            proc_start[p]      = remainder * (base_chunk_size + 1) + (p - remainder) * base_chunk_size;
+            proc_end[p]        = proc_start[p] + base_chunk_size;
+            proc_chunk_size[p] = proc_end[p] - proc_start[p];
+        }
+    }
+    
+    // - LAYER CHUNK ALLOCATION
+    float *layer_chunk;
+    err1 = posix_memalign((void**)&layer_chunk, 64, proc_chunk_size[my_rank] * sizeof(float));
+    if ( err1 != 0 || err2 != 0 ) {
+        perror("Error: Allocating the layer memory\n");
+        exit( EXIT_FAILURE );
+    }
+    memset(layer_chunk, 0.0f, proc_chunk_size[my_rank] * sizeof(float));
+
+    // - COMPUTE LOCAL IMPACTS
     for( i=0; i<num_storms; i++) {
+        MPI_Scatterv(
+            layer,
+            proc_chunk_size,
+            proc_start,                 //displacement
+            MPI_FLOAT,
+            layer_chunk,
+            proc_chunk_size[my_rank],   //recvcount quanti elementi riceve *questo* processo
+            MPI_FLOAT,
+            0,                          //root
+            MPI_COMM_WORLD
+        );
 
         #pragma omp parallel for private(k, j)
-        for( k=0; k<layer_size; k++ ) {
+        for( k=0; k<proc_chunk_size[my_rank]; k++ ) {
+            int relative_k = k + proc_start[my_rank];
+            
             for( j=0; j<storms[i].size; j++ ) {
                 float energy = (float)storms[i].posval[j*2+1] * 1000; 
                 float layer_energy = energy / layer_size;
                 int position = storms[i].posval[j*2]; 
-
             
-                update( layer, k, position, layer_energy, layer_threshold );
+                update( layer_chunk, k, position, layer_energy, layer_threshold, relative_k );
             }
         }
-        
-        /* 4.2. Energy relaxation between storms */
-        /* 4.2.1. Copy values to the ancillary array */
+
+        MPI_Gatherv(
+            layer_chunk,
+            proc_chunk_size[my_rank],
+            MPI_FLOAT,
+            layer,
+            proc_chunk_size,
+            proc_start,
+            MPI_FLOAT,
+            0,
+            MPI_COMM_WORLD
+        );
+
+        // Energy Relaxation: copy values to the ancillary array
         for( k=0; k<layer_size; k++ )
             layer_copy[k] = layer[k];
 
