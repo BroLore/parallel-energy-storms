@@ -10,8 +10,13 @@
 #include <mpi.h>
 #include <omp.h>
 
-#define my_chunk_size proc_chunk_size[my_rank]
-#define last_pos (my_chunk_size - 1)
+#define last_pos (chunk_size - 1)
+
+struct max_pos {
+    float max;
+    int pos;
+};
+
 /* Function to update a single position of the layer */
 static void update( float *layer, int k, int pos, float layer_energy, float layer_threshold, int relative_k ) {
     
@@ -27,74 +32,46 @@ static void update( float *layer, int k, int pos, float layer_energy, float laye
         layer[k] += energy_k;
 }
 
-void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *positions) {
+void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *positions, int my_rank, int comm_sz) {
     
     // - VARIABLES DECLARATION
-    int i, j, k, err1, err2;
+    int i, j, k;
     float layer_threshold = THRESHOLD / layer_size;
-
-    int my_rank, comm_sz;
-    MPI_Comm_size(MPI_COMM_WORLD, &comm_sz);
-    MPI_Comm_rank(MPI_COMM_WORLD, &my_rank);
-
-    // - LAYER ALLOCATION (only in root)
-    float *layer = NULL;
-    if (my_rank == 0) {
-        err1 = posix_memalign((void**)&layer, 64, layer_size * sizeof(float));
-        if ( err1 != 0 ) {
-            perror("Error: Allocating the layer memory\n");
-            exit( EXIT_FAILURE );
-        }
-        memset(layer, 0.0f, layer_size * sizeof(float));
-    }
-    
+ 
     // - CHUNK CALCULATIONS
-    int proc_chunk_size[comm_sz], proc_start[comm_sz], proc_end[comm_sz];
+    int chunk_size; 
+    int global_start;   // Starting position of the chunk in the global layer
+    int global_end;     // Ending position of the chunk in the global layer
 
     const int base_chunk_size = layer_size/comm_sz;
     const int remainder = layer_size % comm_sz;
     
-    for (int p=0; p < comm_sz; p++) {
-        if (p < remainder) {
-            proc_start[p]      = p * (base_chunk_size + 1);
-            proc_end[p]        = proc_start[p] + base_chunk_size + 1;
-            proc_chunk_size[p] = proc_end[p] - proc_start[p];
-        }
-        else {
-            proc_start[p]      = remainder * (base_chunk_size + 1) + (p - remainder) * base_chunk_size;
-            proc_end[p]        = proc_start[p] + base_chunk_size;
-            proc_chunk_size[p] = proc_end[p] - proc_start[p];
-        }
+    if (my_rank < remainder) {
+        global_start = my_rank * (base_chunk_size + 1);
+        global_end   = global_start + base_chunk_size + 1;
+        chunk_size   = global_end - global_start;
     }
-
+    else {
+        global_start = remainder * (base_chunk_size + 1) + (my_rank - remainder) * base_chunk_size;
+        global_end   = global_start + base_chunk_size;
+        chunk_size   = global_end - global_start;
+    }
+    
     // - LAYER CHUNK ALLOCATION
     float *layer_chunk, *layer_chunk_copy;
-    err1 = posix_memalign((void**)&layer_chunk, 64, my_chunk_size * sizeof(float));
-    err2 = posix_memalign((void**)&layer_chunk_copy, 64, my_chunk_size * sizeof(float));
+    int err1 = posix_memalign((void**)&layer_chunk,      64, chunk_size * sizeof(float));
+    int err2 = posix_memalign((void**)&layer_chunk_copy, 64, chunk_size * sizeof(float));
     if ( err1 != 0 || err2 != 0 ) {
         perror("Error: Allocating the layer memory\n");
         exit( EXIT_FAILURE );
     }
-    memset(layer_chunk,      0.0f, my_chunk_size * sizeof(float));
-    memset(layer_chunk_copy, 0.0f, my_chunk_size * sizeof(float));
+    memset(layer_chunk, 0, chunk_size * sizeof(float));
      
     // - COMPUTE LOCAL IMPACTS
     for( i=0; i<num_storms; i++) {
-        MPI_Scatterv(
-            layer,
-            proc_chunk_size,
-            proc_start,                 //displacement
-            MPI_FLOAT,
-            layer_chunk,
-            my_chunk_size,              //recvcount quanti elementi riceve *questo* processo
-            MPI_FLOAT,
-            0,                          //root
-            MPI_COMM_WORLD
-        );
-
         #pragma omp parallel for private(k, j)
-        for( k=0; k<my_chunk_size; k++ ) { //potremmo mettere send/recv non bloccanti qui
-            const int relative_k = k + proc_start[my_rank];
+        for( k=0; k<chunk_size; k++ ) { //potremmo mettere send/recv non bloccanti qui
+            const int relative_k = k + global_start; // Position in the global layer
             
             for( j=0; j<storms[i].size; j++ ) {
                 float energy = (float)storms[i].posval[j*2+1] * 1000; 
@@ -110,7 +87,7 @@ void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *po
         // - Skip updating the first and last positions
 
         // Colone Chunk: copy values to the ancillary array
-        memcpy(layer_chunk_copy, layer_chunk, my_chunk_size * sizeof(float)); 
+        memcpy(layer_chunk_copy, layer_chunk, chunk_size * sizeof(float)); 
     
         float prev_val, next_val;
         if (my_rank != 0) {
@@ -135,30 +112,46 @@ void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *po
         }
         for( k=1; k < last_pos; k++ ) {
             layer_chunk[k] = ( layer_chunk_copy[k-1] + layer_chunk_copy[k] + layer_chunk_copy[k+1] ) / 3;
-
-        MPI_Gatherv(
-            layer_chunk,
-            my_chunk_size,
-            MPI_FLOAT,
-            layer,
-            proc_chunk_size,
-            proc_start,
-            MPI_FLOAT,
-            0,
-            MPI_COMM_WORLD
-        );
+        }
         
-        if (my_rank == 0) {
-            /* 4.3. Locate the maximum value in the layer, and its position */
-            for( k=1; k<layer_size-1; k++ ) {
-                /* Check it only if it is a local maximum */
-                if ( layer[k] > layer[k-1] && layer[k] > layer[k+1] ) {
-                    if ( layer[k] > maximum[i] ) {
-                        maximum[i] = layer[k];
-                        positions[i] = k;
-                    }
+        // ---------  FIND LOCAL CHUNK MAXIMUMS ---------
+        // Note: the first and last positions of the layer are not considered for finding maximums, since they cannot be local maximums
+
+        struct max_pos local, global;
+
+        // Check first position (only if not first chunk)
+        if (my_rank != 0) {
+            local.max = layer_chunk[0];
+            local.pos = 0;
+        } else {
+            local.max = FLT_MIN;
+            local.pos = -1;
+        }
+
+        // Check middle positions
+        for ( k=1; k < last_pos; k++ ) {
+            if ( layer_chunk[k] > layer_chunk[k-1] && layer_chunk[k] > layer_chunk[k+1] ) { //note: this condition emproves performance since it avoids unnecessary comparisons and takes advatage of lacality (cache)
+                if ( layer_chunk[k] > local.max ) {
+                    local.max = layer_chunk[k];
+                    local.pos = k;
                 }
             }
         }
+        
+        // Check last position (only if not last chunk)
+        if (my_rank != comm_sz-1 ) {
+            if ( layer_chunk[last_pos] > layer_chunk[last_pos-1] ) {
+                if ( layer_chunk[last_pos] > local.max ) {
+                    local.max = layer_chunk[last_pos];
+                    local.pos = last_pos;
+                }
+            }
+        }
+        
+        // --------- FIND GLOBAL MAXIMUM ---------
+        local.pos = local.pos + global_start;   // Convert local position to global position
+        MPI_Reduce( &local, &global, 1, MPI_FLOAT_INT, MPI_MAXLOC, 0, MPI_COMM_WORLD );
+        maximum[i]   = global.max;
+        positions[i] = global.pos;
     }
 }
