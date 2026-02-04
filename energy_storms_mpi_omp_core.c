@@ -35,15 +35,16 @@ void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *po
     MPI_Comm_size(MPI_COMM_WORLD, &comm_sz);
     MPI_Comm_rank(MPI_COMM_WORLD, &my_rank);
 
-    // - LAYER ALLOCATION
-    float *layer;
-    err1 = posix_memalign((void**)&layer, 64, layer_size * sizeof(float));
-
-    if ( err1 != 0 ) {
-        perror("Error: Allocating the layer memory\n");
-        exit( EXIT_FAILURE );
+    // - LAYER ALLOCATION (only in root)
+    float *layer = NULL;
+    if (my_rank == 0) {
+        err1 = posix_memalign((void**)&layer, 64, layer_size * sizeof(float));
+        if ( err1 != 0 ) {
+            perror("Error: Allocating the layer memory\n");
+            exit( EXIT_FAILURE );
+        }
+        memset(layer, 0.0f, layer_size * sizeof(float));
     }
-    memset(layer, 0.0f, layer_size * sizeof(float));
     
     // - CHUNK CALCULATIONS
     int proc_chunk_size[comm_sz], proc_start[comm_sz], proc_end[comm_sz];
@@ -176,13 +177,15 @@ void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *po
             MPI_COMM_WORLD
         );
         
-        /* 4.3. Locate the maximum value in the layer, and its position */
-        for( k=1; k<layer_size-1; k++ ) {
-            /* Check it only if it is a local maximum */
-            if ( layer[k] > layer[k-1] && layer[k] > layer[k+1] ) {
-                if ( layer[k] > maximum[i] ) {
-                    maximum[i] = layer[k];
-                    positions[i] = k;
+        if (my_rank == 0) {
+            /* 4.3. Locate the maximum value in the layer, and its position */
+            for( k=1; k<layer_size-1; k++ ) {
+                /* Check it only if it is a local maximum */
+                if ( layer[k] > layer[k-1] && layer[k] > layer[k+1] ) {
+                    if ( layer[k] > maximum[i] ) {
+                        maximum[i] = layer[k];
+                        positions[i] = k;
+                    }
                 }
             }
         }
