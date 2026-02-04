@@ -10,6 +10,8 @@
 #include <mpi.h>
 #include <omp.h>
 
+#define my_chunk_size proc_chunk_size[my_rank]
+#define last_pos (my_chunk_size - 1)
 /* Function to update a single position of the layer */
 static void update( float *layer, int k, int pos, float layer_energy, float layer_threshold, int relative_k ) {
     
@@ -64,17 +66,17 @@ void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *po
             proc_chunk_size[p] = proc_end[p] - proc_start[p];
         }
     }
-    
+
     // - LAYER CHUNK ALLOCATION
     float *layer_chunk, *layer_chunk_copy;
-    err1 = posix_memalign((void**)&layer_chunk, 64, proc_chunk_size[my_rank] * sizeof(float));
-    err2 = posix_memalign((void**)&layer_chunk_copy, 64, proc_chunk_size[my_rank] * sizeof(float));
+    err1 = posix_memalign((void**)&layer_chunk, 64, my_chunk_size * sizeof(float));
+    err2 = posix_memalign((void**)&layer_chunk_copy, 64, my_chunk_size * sizeof(float));
     if ( err1 != 0 || err2 != 0 ) {
         perror("Error: Allocating the layer memory\n");
         exit( EXIT_FAILURE );
     }
-    memset(layer_chunk,      0.0f, proc_chunk_size[my_rank] * sizeof(float));
-    memset(layer_chunk_copy, 0.0f, proc_chunk_size[my_rank] * sizeof(float));
+    memset(layer_chunk,      0.0f, my_chunk_size * sizeof(float));
+    memset(layer_chunk_copy, 0.0f, my_chunk_size * sizeof(float));
      
     // - COMPUTE LOCAL IMPACTS
     for( i=0; i<num_storms; i++) {
@@ -84,14 +86,14 @@ void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *po
             proc_start,                 //displacement
             MPI_FLOAT,
             layer_chunk,
-            proc_chunk_size[my_rank],   //recvcount quanti elementi riceve *questo* processo
+            my_chunk_size,              //recvcount quanti elementi riceve *questo* processo
             MPI_FLOAT,
             0,                          //root
             MPI_COMM_WORLD
         );
 
         #pragma omp parallel for private(k, j)
-        for( k=0; k<proc_chunk_size[my_rank]; k++ ) { //potremmo mettere send/recv non bloccanti qui
+        for( k=0; k<my_chunk_size; k++ ) { //potremmo mettere send/recv non bloccanti qui
             const int relative_k = k + proc_start[my_rank];
             
             for( j=0; j<storms[i].size; j++ ) {
@@ -103,71 +105,40 @@ void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *po
             }
         }
 
+        // --------- RELAXATION PHASE ---------
+        // - Update layer using the ancillary values (average with neighbors)
+        // - Skip updating the first and last positions
+
         // Colone Chunk: copy values to the ancillary array
-        memcpy(layer_chunk_copy, layer_chunk, proc_chunk_size[my_rank] * sizeof(float)); 
+        memcpy(layer_chunk_copy, layer_chunk, my_chunk_size * sizeof(float)); 
     
-        /* 4.2.2. Update layer using the ancillary values.
-                  Skip updating the first and last positions */
         float prev_val, next_val;
         if (my_rank != 0) {
-            
-            //send first value to prev chunk
-            MPI_Send(
-                &layer_chunk[0],
-                1,
-                MPI_FLOAT,
-                my_rank - 1,
-                0,
-                MPI_COMM_WORLD
-            );
-            //receive the first value from next chunk
-            MPI_Recv(
-                &prev_val,
-                1,
-                MPI_FLOAT,
-                my_rank - 1,
-                0,
-                MPI_COMM_WORLD,
-                NULL
-            );
+            // send first value to prev chunk
+            MPI_Send( &layer_chunk[0], 1, MPI_FLOAT, my_rank - 1, 0, MPI_COMM_WORLD );
+            // receive the first value from next chunk
+            MPI_Recv( &prev_val, 1, MPI_FLOAT, my_rank - 1, 0, MPI_COMM_WORLD, NULL );
         }
 
         if (my_rank != comm_sz-1) {
-            //send last value to next chunk
-            MPI_Send(
-                &layer_chunk[proc_chunk_size[my_rank]-1],
-                1,
-                MPI_FLOAT,
-                my_rank + 1,
-                0,
-                MPI_COMM_WORLD
-            );
-
-            MPI_Recv(
-                &next_val,
-                1,
-                MPI_FLOAT,
-                my_rank + 1,
-                0,
-                MPI_COMM_WORLD,
-                NULL
-            );
+            // send last value to next chunk
+            MPI_Send( &layer_chunk[last_pos], 1, MPI_FLOAT, my_rank + 1, 0, MPI_COMM_WORLD );
+            // receive the last value from prev chunk
+            MPI_Recv( &next_val, 1, MPI_FLOAT, my_rank + 1, 0, MPI_COMM_WORLD, NULL );
         }
 
         if ( my_rank != 0 ) {
             layer_chunk[0] = ( prev_val + layer_chunk_copy[0] + layer_chunk_copy[1] ) / 3;
         }
         if ( my_rank != comm_sz-1 ) {
-            int last = proc_chunk_size[my_rank]-1;
-            layer_chunk[last] = (layer_chunk_copy[last-1] + layer_chunk_copy[last] + next_val) / 3;
+            layer_chunk[last_pos] = (layer_chunk_copy[last_pos-1] + layer_chunk_copy[last_pos] + next_val) / 3;
         }
-        
-        for( k=1; k < proc_chunk_size[my_rank]-1; k++ )
+        for( k=1; k < last_pos; k++ ) {
             layer_chunk[k] = ( layer_chunk_copy[k-1] + layer_chunk_copy[k] + layer_chunk_copy[k+1] ) / 3;
 
         MPI_Gatherv(
             layer_chunk,
-            proc_chunk_size[my_rank],
+            my_chunk_size,
             MPI_FLOAT,
             layer,
             proc_chunk_size,
