@@ -68,7 +68,7 @@ void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *po
     memset(layer_chunk, 0, chunk_size * sizeof(float));
      
     // - COMPUTE LOCAL IMPACTS
-    for( i=0; i<num_storms; i++) {
+    for( i=0; i<num_storms; i++ ) {
         #pragma omp parallel for private(k, j)
         for( k=0; k<chunk_size; k++ ) { //potremmo mettere send/recv non bloccanti qui
             const int relative_k = k + global_start; // Position in the global layer
@@ -90,32 +90,46 @@ void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *po
         memcpy(layer_chunk_copy, layer_chunk, chunk_size * sizeof(float)); 
     
         float prev_val, next_val;
+        MPI_Request requests[4];
+        
+        for ( size_t i = 0; i < 4; i++ ) { 
+            // Since rank 0 and last rank do not do all the send/recive we need to inizialize theb
+            requests[i] = MPI_REQUEST_NULL;
+        }
+        
+        
+        if (my_rank != 0) {
+            //  recive the last value of the previous chunk
+            MPI_Irecv( &prev_val, 1, MPI_FLOAT, my_rank - 1, 0, MPI_COMM_WORLD, &requests[1] ); 
+        }
+        if (my_rank != comm_sz-1) {
+            // receive the first value of next chunk
+            MPI_Irecv( &next_val, 1, MPI_FLOAT, my_rank + 1, 0, MPI_COMM_WORLD, &requests[3] );
+        }
         if (my_rank != 0) {
             // send first value to prev chunk
-            MPI_Send( &layer_chunk[0], 1, MPI_FLOAT, my_rank - 1, 0, MPI_COMM_WORLD );
-            // receive the first value from next chunk
-            MPI_Recv( &prev_val, 1, MPI_FLOAT, my_rank - 1, 0, MPI_COMM_WORLD, NULL );
+            MPI_Isend( &layer_chunk[0], 1, MPI_FLOAT, my_rank - 1, 0, MPI_COMM_WORLD, &requests[0]);
         }
-
-        if (my_rank != comm_sz-1) {
+        if (my_rank != comm_sz-1) { 
             // send last value to next chunk
-            MPI_Send( &layer_chunk[last_pos], 1, MPI_FLOAT, my_rank + 1, 0, MPI_COMM_WORLD );
-            // receive the last value from prev chunk
-            MPI_Recv( &next_val, 1, MPI_FLOAT, my_rank + 1, 0, MPI_COMM_WORLD, NULL );
+            MPI_Isend( &layer_chunk[last_pos], 1, MPI_FLOAT, my_rank + 1, 0, MPI_COMM_WORLD, &requests[2]);
         }
-
-        if ( my_rank != 0 ) {
-            layer_chunk[0] = ( prev_val + layer_chunk_copy[0] + layer_chunk_copy[1] ) / 3;
-        }
-        if ( my_rank != comm_sz-1 ) {
-            layer_chunk[last_pos] = (layer_chunk_copy[last_pos-1] + layer_chunk_copy[last_pos] + next_val) / 3;
-        }
+        
+        //# pragma omp parallel for private(k) // forse si può usare simd
         for( k=1; k < last_pos; k++ ) {
             layer_chunk[k] = ( layer_chunk_copy[k-1] + layer_chunk_copy[k] + layer_chunk_copy[k+1] ) / 3;
         }
-        
+        MPI_Waitall ( 4, requests, MPI_STATUSES_IGNORE );
+
+        if (my_rank != 0) {
+            layer_chunk[0] = ( prev_val + layer_chunk_copy[0] + layer_chunk_copy[1] ) / 3;
+        }
+        if (my_rank != comm_sz-1) {
+            layer_chunk[last_pos] = (layer_chunk_copy[last_pos-1] + layer_chunk_copy[last_pos] + next_val) / 3;
+        }
+       
         // ---------  FIND LOCAL CHUNK MAXIMUMS ---------
-        // Note: the first and last positions of the layer are not considered for finding maximums, since they cannot be local maximums
+        // Note: the first and last positions of the layer are not considered for finding maximums
 
         struct max_pos local, global;
 
@@ -129,6 +143,7 @@ void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *po
         }
 
         // Check middle positions
+        //# pragma omp parallel for private(k) reduction(max : local.max)
         for ( k=1; k < last_pos; k++ ) {
             if ( layer_chunk[k] > layer_chunk[k-1] && layer_chunk[k] > layer_chunk[k+1] ) { //note: this condition emproves performance since it avoids unnecessary comparisons and takes advatage of lacality (cache)
                 if ( layer_chunk[k] > local.max ) {
@@ -139,7 +154,7 @@ void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *po
         }
         
         // Check last position (only if not last chunk)
-        if (my_rank != comm_sz-1 ) {
+        if ( my_rank != comm_sz-1 ) {
             if ( layer_chunk[last_pos] > layer_chunk[last_pos-1] ) {
                 if ( layer_chunk[last_pos] > local.max ) {
                     local.max = layer_chunk[last_pos];
