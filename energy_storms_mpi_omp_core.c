@@ -17,15 +17,19 @@ struct max_pos {
     int pos;
 };
 
+typedef struct {
+    float energy;
+    int position;
+} Particles;
+
 /* Function to update a single position of the layer */
-static void update( float *layer, int k, int pos, float layer_energy, float layer_threshold, int relative_k ) {
+static void update( float *layer, int k, int pos, float layer_energy, float layer_threshold, int relative_k, float *sqrt_table ) {
     
     // Compute Distance: absolute value of the distance between the impact position and the k-th position of the layer
     int distance = abs(pos - relative_k) + 1;
     
     // Compute Atenuacion: Real world atenuation typically depends on the square of the distance.
-    float atenuacion = sqrtf( (float)distance );
-    float energy_k = layer_energy / atenuacion;
+    float energy_k = layer_energy / sqrt_table[distance];
 
     // Do not add if its absolute value is lower than the threshold
     if ( energy_k >= layer_threshold || energy_k <= -layer_threshold )
@@ -33,9 +37,6 @@ static void update( float *layer, int k, int pos, float layer_energy, float laye
 }
 
 void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *positions, int my_rank, int comm_sz) {
-    
-    // - VARIABLES DECLARATION
-    int i, j, k;
     float layer_threshold = THRESHOLD / layer_size;
  
     // - CHUNK CALCULATIONS
@@ -59,26 +60,43 @@ void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *po
     
     // - LAYER CHUNK ALLOCATION
     float *layer_chunk, *layer_chunk_copy;
-    int err1 = posix_memalign((void**)&layer_chunk,      64, chunk_size * sizeof(float));
-    int err2 = posix_memalign((void**)&layer_chunk_copy, 64, chunk_size * sizeof(float));
-    if ( err1 != 0 || err2 != 0 ) {
-        perror("Error: Allocating the layer memory\n");
-        exit( EXIT_FAILURE );
-    }
+    posix_memalign((void**)&layer_chunk,      64, chunk_size * sizeof(float));
+    posix_memalign((void**)&layer_chunk_copy, 64, chunk_size * sizeof(float));
     memset(layer_chunk, 0, chunk_size * sizeof(float));
-     
+
+    // - PARTICLES ALLOCATION
+    int max_storm_size = 0;
+    for(int i=0; i<num_storms; i++) { 
+        if(storms[i].size > max_storm_size) max_storm_size = storms[i].size; 
+    }
+    Particles *particles_array;
+    posix_memalign((void**)&particles_array, 64, max_storm_size * sizeof(Particles));
+
+    // - SQRT TABLE ALLOCATION AND INITIALIZATION
+    int table_size = layer_size * 2; 
+    float *sqrt_table;
+    posix_memalign((void**)&sqrt_table, 64, table_size * sizeof(float));
+    
+    sqrt_table[0] = 0.0f; // Should not happen, but safe
+    for (int d = 1; d < table_size; d++) {
+        sqrt_table[d] = sqrtf((float)d);
+    }
+
     // - COMPUTE LOCAL IMPACTS
-    for( i=0; i<num_storms; i++ ) {
-        #pragma omp parallel for private(k, j)
-        for( k=0; k<chunk_size; k++ ) { //potremmo mettere send/recv non bloccanti qui
-            const int relative_k = k + global_start; // Position in the global layer
-            
-            for( j=0; j<storms[i].size; j++ ) {
-                float energy = (float)storms[i].posval[j*2+1] * 1000; 
-                float layer_energy = energy / layer_size;
-                int position = storms[i].posval[j*2]; 
-            
-                update( layer_chunk, k, position, layer_energy, layer_threshold, relative_k );
+    for( int i=0; i<num_storms; i++ ) {
+        
+        for (int j=0; j < storms[i].size; j++) {
+            // Note: Pre-calculate raw energy here
+            particles_array[j].energy = ((float)storms[i].posval[j*2+1] * 1000.0f / layer_size);
+            particles_array[j].position = storms[i].posval[j*2];
+        }
+                
+        #pragma omp parallel for
+        for(int k=0; k<chunk_size; k++) {
+            int relative_k = k + global_start;
+
+            for(int j=0; j < storms[i].size; j++) {
+                update(layer_chunk, k, particles_array[j].position, particles_array[j].energy, layer_threshold, relative_k, sqrt_table);
             }
         }
 
@@ -93,7 +111,7 @@ void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *po
         MPI_Request requests[4];
         
         for ( size_t i = 0; i < 4; i++ ) { 
-            // Since rank 0 and last rank do not do all the send/recive we need to inizialize theb
+            // Since rank 0 and last rank do not do all the send/recive we need to inizialize them to null to avoid waiting for non existing messages
             requests[i] = MPI_REQUEST_NULL;
         }
         
@@ -116,7 +134,7 @@ void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *po
         }
         
         //# pragma omp parallel for private(k) // forse si può usare simd
-        for( k=1; k < last_pos; k++ ) {
+        for( int k=1; k < last_pos; k++ ) {
             layer_chunk[k] = ( layer_chunk_copy[k-1] + layer_chunk_copy[k] + layer_chunk_copy[k+1] ) / 3;
         }
         MPI_Waitall ( 4, requests, MPI_STATUSES_IGNORE );
@@ -144,7 +162,7 @@ void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *po
 
         // Check middle positions
         //# pragma omp parallel for private(k) reduction(max : local.max)
-        for ( k=1; k < last_pos; k++ ) {
+        for ( int k=1; k < last_pos; k++ ) {
             if ( layer_chunk[k] > layer_chunk[k-1] && layer_chunk[k] > layer_chunk[k+1] ) { //note: this condition emproves performance since it avoids unnecessary comparisons and takes advatage of lacality (cache)
                 if ( layer_chunk[k] > local.max ) {
                     local.max = layer_chunk[k];
@@ -164,7 +182,7 @@ void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *po
         }
         
         // --------- FIND GLOBAL MAXIMUM ---------
-        local.pos = local.pos + global_start;   // Convert local position to global position
+        if (local.pos != -1) local.pos += global_start;
         MPI_Reduce( &local, &global, 1, MPI_FLOAT_INT, MPI_MAXLOC, 0, MPI_COMM_WORLD );
         maximum[i]   = global.max;
         positions[i] = global.pos;
