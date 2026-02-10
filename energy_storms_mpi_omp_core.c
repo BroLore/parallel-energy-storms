@@ -32,8 +32,8 @@ static void update( float *layer, int k, int pos, float layer_energy, float laye
     float energy_k = layer_energy / sqrt_table[distance];
 
     // Do not add if its absolute value is lower than the threshold
-    if ( energy_k >= layer_threshold || energy_k <= -layer_threshold )
-        layer[k] += energy_k;
+
+    layer[k] += energy_k;
 }
 
 void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *positions, int my_rank, int comm_sz) {
@@ -86,17 +86,40 @@ void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *po
     for( int i=0; i<num_storms; i++ ) {
         
         for (int j=0; j < storms[i].size; j++) {
-            // Note: Pre-calculate raw energy here
+            // Precompute energy and position for each particle of the storm to improve cache locality and avoid redundant calculations in the update function
             particles_array[j].energy = ((float)storms[i].posval[j*2+1] * 1000.0f / layer_size);
             particles_array[j].position = storms[i].posval[j*2];
         }
                 
-        #pragma omp parallel for
-        for(int k=0; k<chunk_size; k++) {
-            int relative_k = k + global_start;
+        #pragma omp parallel
+        {
+            // - CHUNK CHUNK CALCULATIONS
+            int sub_chunk_size; 
+            int sub_global_start;   // Starting position of the sub-chunk in the chunk
+            int sub_global_end;     // Ending position of the sub-chunk in the chunk 
+
+            const int my_tid = omp_get_thread_num();
+            const int sub_base_chunk_size = chunk_size/omp_get_num_threads();
+            const int sub_remainder = chunk_size % omp_get_num_threads();
+            
+            if (my_tid < sub_remainder) {
+                sub_global_start = my_tid * (sub_base_chunk_size + 1);
+                sub_global_end   = sub_global_start + sub_base_chunk_size + 1;
+                sub_chunk_size   = sub_global_end - sub_global_start;
+            }
+            else {
+                sub_global_start = sub_remainder * (sub_base_chunk_size + 1) + (my_tid - sub_remainder) * sub_base_chunk_size;
+                sub_global_end   = sub_global_start + sub_base_chunk_size;
+                sub_chunk_size   = sub_global_end - sub_global_start;
+            }
 
             for(int j=0; j < storms[i].size; j++) {
-                update(layer_chunk, k, particles_array[j].position, particles_array[j].energy, layer_threshold, relative_k, sqrt_table);
+
+                # pragma omp simd 
+                for(int k=sub_global_start; k<sub_global_end; k++) {
+                    int relative_k = k + global_start;
+                    update(layer_chunk, k, particles_array[j].position, particles_array[j].energy, layer_threshold, relative_k, sqrt_table);
+                }
             }
         }
 
