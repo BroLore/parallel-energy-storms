@@ -3,73 +3,91 @@
 #include <math.h>
 #include "energy_storms.h"
 
-/* THIS FUNCTION CAN BE MODIFIED */
-/* Function to update a single position of the layer */
-static void update( float *layer, int layer_size, int k, int pos, float energy ) {
-    /* 1. Compute the absolute value of the distance between the
-        impact position and the k-th position of the layer */
-    int distance = pos - k;
-    if ( distance < 0 ) distance = - distance;
+#include <cuda.h>
 
-    /* 2. Impact cell has a distance value of 1 */
-    distance = distance + 1;
-
-    /* 3. Square root of the distance */
-    /* NOTE: Real world atenuation typically depends on the square of the distance.
-       We use here a tailored equation that affects a much wider range of cells */
-    float atenuacion = sqrtf( (float)distance );
-
-    /* 4. Compute attenuated energy */
-    float energy_k = energy / layer_size / atenuacion;
-
-    /* 5. Do not add if its absolute value is lower than the threshold */
-    if ( energy_k >= THRESHOLD / layer_size || energy_k <= -THRESHOLD / layer_size )
-        layer[k] = layer[k] + energy_k;
+__device__ int getGlobalIdx_1D() {
+    return blockIdx.x * blockDim.x + threadIdx.x;
 }
 
+// IDEA:
+// - creiamo in thread per ogni elemento del layer
+
+__device__ void update(float *layer, int layer_size, int k, int pos, float energy, float threshold) {
+    int distance = abs(pos - k) + 1;
+    float atenuacion = sqrtf((float)distance);
+    float energy_k = energy / atenuacion;
+
+    if (energy_k >= threshold || energy_k <= -threshold)
+        layer[k] += energy_k;
+}
+
+__global__ void layerKernel(float* layer, int layer_size, int impact_position, float energy, float threshold) {
+    int myID = getGlobalIdx_1D();
+
+    // BOUNDARY CHECK: crucial because (Grid * Block) might be larger than layer_size
+    if (myID < layer_size) {
+        update(layer, layer_size, myID, impact_position, energy, threshold);
+    }
+}
 
 void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *positions) {
-    int i, j, k;
-    /* 3. Allocate memory for the layer and initialize to zero */
-    float *layer = (float *)malloc( sizeof(float) * layer_size );
-    float *layer_copy = (float *)malloc( sizeof(float) * layer_size );
-    if ( layer == NULL || layer_copy == NULL ) {
-        fprintf(stderr,"Error: Allocating the layer memory\n");
-        exit( EXIT_FAILURE );
-    }
-    for( k=0; k<layer_size; k++ ) layer[k] = 0.0f;
-    for( k=0; k<layer_size; k++ ) layer_copy[k] = 0.0f;
-    
-    /* 4. Storms simulation */
-    for( i=0; i<num_storms; i++) {
+    float threshold = THRESHOLD / layer_size;
 
-        /* 4.1. Add impacts energies to layer cells */
-        /* For each particle */
-        for( j=0; j<storms[i].size; j++ ) {
-            /* Get impact energy (expressed in thousandths) */
-            float energy = (float)storms[i].posval[j*2+1] * 1000;
-            /* Get impact position */
+    // - ALLOCATE HOST LAYER
+    float *layer, *layer_copy;
+    int err1 = posix_memalign((void**)&layer,      64, layer_size * sizeof(float));
+    int err2 = posix_memalign((void**)&layer_copy, 64, layer_size * sizeof(float));
+    if (err1 != 0 || err2 != 0) {
+        printf("Memory allocation error\n");
+        return;
+    }
+    memset(layer, 0, layer_size * sizeof(float));
+
+    // - ALLOCATE DEVICE LAYER
+    float *d_layer;
+    cudaError_t err = cudaMalloc((void**)&d_layer, sizeof(float) * layer_size);
+    if (err != cudaSuccess) {
+        printf("CUDA Error: %s\n", cudaGetErrorString(err));
+        return;
+    }
+
+    // - DEFINE DIMENSIONS
+    int threadsPerBlock = 256; 
+    int blocksPerGrid = (layer_size + threadsPerBlock - 1) / threadsPerBlock; // Calculate blocks needed (ceil division)
+
+    // ------------------------------------------------------------------------------------------
+   
+    for( int i=0; i<num_storms; i++) {
+
+        // - Move the layer to device
+        cudaMemcpy(d_layer, layer, sizeof(float) * layer_size, cudaMemcpyHostToDevice);
+
+        // - Update Layer
+        for( int j=0; j<storms[i].size; j++ ) {
+            float energy = (float)storms[i].posval[j*2+1] * 1000 / layer_size;
             int position = storms[i].posval[j*2];
 
-            /* For each cell in the layer */
-            for( k=0; k<layer_size; k++ ) {
-                /* Update the energy value for the cell */
-                update( layer, layer_size, k, position, energy );
-            }
+            layerKernel<<<blocksPerGrid, threadsPerBlock>>>(d_layer, layer_size, position, energy, threshold);   
         }
+
+        // - Copy back the updated layer to host
+        cudaDeviceSynchronize();
+        cudaMemcpy(layer, d_layer, sizeof(float) * layer_size, cudaMemcpyDeviceToHost); // copy back to host
+        
+        // ------------------------------------------------------------------------------------------
 
         /* 4.2. Energy relaxation between storms */
         /* 4.2.1. Copy values to the ancillary array */
-        for( k=0; k<layer_size; k++ ) 
+        for( int k=0; k<layer_size; k++ )
             layer_copy[k] = layer[k];
 
         /* 4.2.2. Update layer using the ancillary values.
                   Skip updating the first and last positions */
-        for( k=1; k<layer_size-1; k++ )
+        for( int k=1; k<layer_size-1; k++ )
             layer[k] = ( layer_copy[k-1] + layer_copy[k] + layer_copy[k+1] ) / 3;
 
         /* 4.3. Locate the maximum value in the layer, and its position */
-        for( k=1; k<layer_size-1; k++ ) {
+        for( int k=1; k<layer_size-1; k++ ) {
             /* Check it only if it is a local maximum */
             if ( layer[k] > layer[k-1] && layer[k] > layer[k+1] ) {
                 if ( layer[k] > maximum[i] ) {
@@ -79,4 +97,9 @@ void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *po
             }
         }
     }
+
+    // Cleanup
+    cudaFree(d_layer);
+    free(layer);
+    free(layer_copy);
 }
