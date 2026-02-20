@@ -5,11 +5,7 @@
 
 #include <cuda.h>
 
-__device__ int getGlobalIdx_1D() {
-    return blockIdx.x * blockDim.x + threadIdx.x;
-}
-
-__global__ void layerKernel(float* layer, int layer_size, int* d_posval, int num_impacts, float threshold) {
+__global__ void layerUpdateKernel(float* layer, int layer_size, int* d_posval, int num_impacts, float threshold) {
     int myID = blockIdx.x * blockDim.x + threadIdx.x;
 
     if (myID < layer_size) {
@@ -34,24 +30,36 @@ __global__ void layerKernel(float* layer, int layer_size, int* d_posval, int num
     }
 }
 
+__global__ void layer_stancil_kernel(float* layer, float* layer_copy, int layer_size) {
+    int myID = blockIdx.x * blockDim.x + threadIdx.x;
+
+    if (myID > 0 && myID < layer_size - 1) {
+        layer[myID] = (layer_copy[myID - 1] + layer_copy[myID] + layer_copy[myID + 1]) / 3.0f;
+    }
+}
+
 void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *positions) {
     float threshold = THRESHOLD / layer_size;
 
     // - ALLOCATE HOST LAYER
-    float *layer, *layer_copy;
-    cudaError_t err1 = cudaMallocHost((void**)&layer,      layer_size * sizeof(float));
-    cudaError_t err2 = cudaMallocHost((void**)&layer_copy, layer_size * sizeof(float));
-    if (err1 != cudaSuccess || err2 != cudaSuccess) {
+    float *layer;
+    cudaError_t err0 = cudaMallocHost((void**)&layer, layer_size * sizeof(float));
+    if (err0 != cudaSuccess) {
         printf("CUDA Host Memory allocation error\n");
         return;
     }
     memset(layer, 0, layer_size * sizeof(float));
 
     // - ALLOCATE DEVICE LAYER
-    float *d_layer;
-    cudaError_t err = cudaMalloc((void**)&d_layer, sizeof(float) * layer_size);
-    if (err != cudaSuccess) {
-        printf("CUDA Error allocating device layer: %s\n", cudaGetErrorString(err));
+    float *d_layer, *d_layer_copy;
+    cudaError_t err1 = cudaMalloc((void**)&d_layer, sizeof(float) * layer_size);
+    cudaError_t err2 = cudaMalloc((void**)&d_layer_copy, sizeof(float) * layer_size);
+    if (err1 != cudaSuccess) {
+        printf("CUDA Error allocating device layer: %s\n", cudaGetErrorString(err1));
+        return;
+    }
+    if (err2 != cudaSuccess) {
+        printf("CUDA Error allocating device layer copy: %s\n", cudaGetErrorString(err2));
         return;
     }
 
@@ -79,27 +87,22 @@ void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *po
         cudaMemcpy(d_layer, layer, sizeof(float) * layer_size, cudaMemcpyHostToDevice);
         
         // - Move the particles of the current storm to device
-        int num_impacts = storms[i].size;
-        cudaMemcpy(d_posval, storms[i].posval, sizeof(int) * num_impacts * 2, cudaMemcpyHostToDevice);
+        cudaMemcpy(d_posval, storms[i].posval, sizeof(int) * storms[i].size * 2, cudaMemcpyHostToDevice);
 
         // - Update Layer
-        layerKernel<<<blocksPerGrid, threadsPerBlock>>>(d_layer, layer_size, d_posval, storms[i].size, threshold);
+        layerUpdateKernel<<<blocksPerGrid, threadsPerBlock>>>(d_layer, layer_size, d_posval, storms[i].size, threshold);
+
+        // Copy layer to layer_copy for the next step
+        cudaMemcpy(d_layer_copy, d_layer, sizeof(float) * layer_size, cudaMemcpyDeviceToDevice);
+        
+        // - Apply stancil (smoothing - 3 points average)
+        layer_stancil_kernel<<<blocksPerGrid, threadsPerBlock>>>(d_layer, d_layer_copy, layer_size);
 
         // - Copy back the updated layer to host
         cudaDeviceSynchronize();
         cudaMemcpy(layer, d_layer, sizeof(float) * layer_size, cudaMemcpyDeviceToHost); // copy back to host
         
         // ------------------------------------------------------------------------------------------
-
-        /* 4.2. Energy relaxation between storms */
-        /* 4.2.1. Copy values to the ancillary array */
-        for( int k=0; k<layer_size; k++ )
-            layer_copy[k] = layer[k];
-
-        /* 4.2.2. Update layer using the ancillary values.
-                  Skip updating the first and last positions */
-        for( int k=1; k<layer_size-1; k++ )
-            layer[k] = ( layer_copy[k-1] + layer_copy[k] + layer_copy[k+1] ) / 3;
 
         /* 4.3. Locate the maximum value in the layer, and its position */
         for( int k=1; k<layer_size-1; k++ ) {
@@ -115,6 +118,7 @@ void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *po
 
     // Cleanup
     cudaFree(d_layer);
+    cudaFree(d_layer_copy);
+    cudaFree(d_posval);
     cudaFreeHost(layer);
-    cudaFreeHost(layer_copy);
 }
