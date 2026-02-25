@@ -3,7 +3,13 @@
 #include <math.h>
 #include "energy_storms.h"
 
+#define NUM_THREADS_PER_BLOCK 256
+
 #include <cuda.h>
+struct max_pos {
+    float max;
+    int pos;
+};
 
 __global__ void layerUpdateKernel(float* layer, int layer_size, int* d_posval, int num_impacts, float threshold) {
     int myID = blockIdx.x * blockDim.x + threadIdx.x;
@@ -38,9 +44,48 @@ __global__ void layer_stancil_kernel(float* layer, float* layer_copy, int layer_
     }
 }
 
+__global__ void local_max_kernel(float* layer, struct max_pos* max_per_block, int layer_size) {
+    int myID = blockIdx.x * blockDim.x + threadIdx.x;
+    int local_thread_id = threadIdx.x;
+    int block_size = blockDim.x;
+
+
+    __shared__ struct max_pos local_max[NUM_THREADS_PER_BLOCK]; // Assuming blockDim.x <= 256
+
+    local_max[local_thread_id].max = -INFINITY; // Initialize to negative infinity
+    local_max[local_thread_id].pos = -1; // Initialize to invalid position
+
+    if (myID < layer_size) {
+        if (layer[myID] > local_max[local_thread_id].max) {
+            local_max[local_thread_id].max = layer[myID];
+            local_max[local_thread_id].pos = myID;
+        }
+    }
+
+    __syncthreads();
+
+    // Reduction to find the maximum in the block
+    for (int offset = block_size / 2; offset > 0; offset /= 2) {
+        if (local_thread_id < offset) {
+            if (local_max[local_thread_id + offset].max > local_max[local_thread_id].max) {
+                local_max[local_thread_id] = local_max[local_thread_id + offset];
+            }
+        }
+        __syncthreads();
+    }
+
+    // The first thread in the block writes the block's maximum to global memory
+    if (local_thread_id == 0) {
+        max_per_block[blockIdx.x] = local_max[0];
+    }
+}
+
 void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *positions) {
     float threshold = THRESHOLD / layer_size;
 
+    // - DEFINE DIMENSIONS
+    int threadsPerBlock = NUM_THREADS_PER_BLOCK; 
+    int blocksPerGrid = (layer_size + threadsPerBlock - 1) / threadsPerBlock; // Calculate blocks needed (ceil division)
     // - ALLOCATE HOST LAYER
     float *layer;
     cudaError_t err0 = cudaMallocHost((void**)&layer, layer_size * sizeof(float));
@@ -52,7 +97,7 @@ void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *po
 
     // - ALLOCATE DEVICE LAYER
     float *d_layer, *d_layer_copy;
-    cudaError_t err1 = cudaMalloc((void**)&d_layer, sizeof(float) * layer_size);
+    cudaError_t err1 = cudaMalloc((void**)&d_layer,      sizeof(float) * layer_size);
     cudaError_t err2 = cudaMalloc((void**)&d_layer_copy, sizeof(float) * layer_size);
     if (err1 != cudaSuccess) {
         printf("CUDA Error allocating device layer: %s\n", cudaGetErrorString(err1));
@@ -74,17 +119,26 @@ void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *po
         printf("CUDA Error allocating device particles array: %s\n", cudaGetErrorString(err3));
         return;
     }
+    
+    struct max_pos *d_block_local_max;
+    cudaError_t err4 = cudaMalloc((void**)&d_block_local_max, sizeof(struct max_pos) * blocksPerGrid);
+    if (err4 != cudaSuccess) {
+        printf("CUDA Error allocating device block local max array: %s\n", cudaGetErrorString(err4));
+        return;
+    }
 
-    // - DEFINE DIMENSIONS
-    int threadsPerBlock = 256; 
-    int blocksPerGrid = (layer_size + threadsPerBlock - 1) / threadsPerBlock; // Calculate blocks needed (ceil division)
+    struct max_pos *h_block_local_max;
+    cudaError_t err5 = cudaMallocHost((void**)&h_block_local_max, sizeof(struct max_pos) * blocksPerGrid);
+    if (err5 != cudaSuccess) {
+        printf("CUDA Host Memory allocation error for block local max: %s\n", cudaGetErrorString(err5));
+        return;
+    }
 
     // ------------------------------------------------------------------------------------------
-   
     for( int i=0; i<num_storms; i++) {
 
         // - Move the layer to device
-        cudaMemcpy(d_layer, layer, sizeof(float) * layer_size, cudaMemcpyHostToDevice);
+        //cudaMemcpy(d_layer, layer, sizeof(float) * layer_size, cudaMemcpyHostToDevice);
         
         // - Move the particles of the current storm to device
         cudaMemcpy(d_posval, storms[i].posval, sizeof(int) * storms[i].size * 2, cudaMemcpyHostToDevice);
@@ -98,15 +152,30 @@ void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *po
         // - Apply stancil (smoothing - 3 points average)
         layer_stancil_kernel<<<blocksPerGrid, threadsPerBlock>>>(d_layer, d_layer_copy, layer_size);
 
+
+        local_max_kernel<<<blocksPerGrid, threadsPerBlock>>>(d_layer, d_block_local_max, layer_size);
+
         // - Copy back the updated layer to host
         cudaDeviceSynchronize();
-        cudaMemcpy(layer, d_layer, sizeof(float) * layer_size, cudaMemcpyDeviceToHost); // copy back to host
+        cudaMemcpy(h_block_local_max, d_block_local_max, sizeof(struct max_pos) * blocksPerGrid, cudaMemcpyDeviceToHost);
+        //cudaMemcpy(layer, d_layer, sizeof(float) * layer_size, cudaMemcpyDeviceToHost); // copy back to host
         
         // ------------------------------------------------------------------------------------------
+        struct max_pos global_max;
+        global_max.max = h_block_local_max[0].max;
+        global_max.pos = h_block_local_max[0].pos;
+        for( int k=1; k<blocksPerGrid; k++ ) {
+            if (h_block_local_max[k].max > global_max.max) {
+                global_max.max = h_block_local_max[k].max;
+                global_max.pos = h_block_local_max[k].pos;
+            }
+        }
 
-        /* 4.3. Locate the maximum value in the layer, and its position */
+        maximum[i] = global_max.max;
+        positions[i] = global_max.pos;
+        /* 4.3. Locate the maximum value in the layer, and its position 
         for( int k=1; k<layer_size-1; k++ ) {
-            /* Check it only if it is a local maximum */
+            // Check it only if it is a local maximum 
             if ( layer[k] > layer[k-1] && layer[k] > layer[k+1] ) {
                 if ( layer[k] > maximum[i] ) {
                     maximum[i] = layer[k];
@@ -114,6 +183,7 @@ void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *po
                 }
             }
         }
+        */
     }
 
     // Cleanup
