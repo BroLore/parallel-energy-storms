@@ -22,20 +22,6 @@ typedef struct {
     int position;
 } Particles;
 
-/* Function to update a single position of the layer */
-static void update( float *layer, int k, int pos, float layer_energy, float layer_threshold, int relative_k, float *sqrt_table ) {
-    
-    // Compute Distance: absolute value of the distance between the impact position and the k-th position of the layer
-    int distance = abs(pos - relative_k) + 1;
-    
-    // Compute Atenuacion: Real world atenuation typically depends on the square of the distance.
-    float energy_k = layer_energy / sqrt_table[distance];
-
-    // Do not add if its absolute value is lower than the threshold
-
-    layer[k] += energy_k;
-}
-
 void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *positions, int my_rank, int comm_sz) {
     float layer_threshold = THRESHOLD / layer_size;
  
@@ -113,12 +99,31 @@ void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *po
                 sub_chunk_size   = sub_global_end - sub_global_start;
             }
 
+            // --- STORM PROCESSING ---
             for(int j=0; j < storms[i].size; j++) {
+                int pos = particles_array[j].position;
+                float energy = particles_array[j].energy;
 
-                # pragma omp simd 
-                for(int k=sub_global_start; k<sub_global_end; k++) {
-                    int relative_k = k + global_start;
-                    update(layer_chunk, k, particles_array[j].position, particles_array[j].energy, layer_threshold, relative_k, sqrt_table);
+                int k_impact = pos - global_start;
+
+                int local_k_impact = k_impact;
+                if (local_k_impact < sub_global_start) local_k_impact = sub_global_start;
+                if (local_k_impact > sub_global_end)   local_k_impact = sub_global_end;
+
+                #pragma omp simd 
+                for(int k = sub_global_start; k < local_k_impact; k++) {
+                    int distance = (pos - k - global_start) + 1; 
+                    float energy_k = energy / sqrt_table[distance];
+                    
+                    layer_chunk[k] += energy_k;
+                }
+
+                #pragma omp simd
+                for(int k = local_k_impact; k < sub_global_end; k++) {
+                    int distance = (k + global_start - pos) + 1;
+                    float energy_k = energy / sqrt_table[distance];
+                    
+                    layer_chunk[k] += energy_k;
                 }
             }
         }
