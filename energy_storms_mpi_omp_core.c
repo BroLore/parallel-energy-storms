@@ -63,7 +63,7 @@ void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *po
     float *sqrt_table;
     posix_memalign((void**)&sqrt_table, 64, table_size * sizeof(float));
     
-    sqrt_table[0] = 0.0f; // Should not happen, but safe
+    sqrt_table[0] = 0.0f;
     for (int d = 1; d < table_size; d++) {
         sqrt_table[d] = sqrtf((float)d);
     }
@@ -135,57 +135,35 @@ void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *po
         // Colone Chunk: copy values to the ancillary array
         memcpy(layer_chunk_copy, layer_chunk, chunk_size * sizeof(float)); 
     
-        float prev_val, next_val;
+        float prev_val = 0.0f, next_val = 0.0f;
         MPI_Request requests[4];
+        for (size_t i = 0; i < 4; i++) requests[i] = MPI_REQUEST_NULL;
         
-        for ( size_t i = 0; i < 4; i++ ) { 
-            // Since rank 0 and last rank do not do all the send/recive we need to inizialize them to null to avoid waiting for non existing messages
-            requests[i] = MPI_REQUEST_NULL;
-        }
-        
-        
-        if (my_rank != 0) {
-            //  recive the last value of the previous chunk
-            MPI_Irecv( &prev_val, 1, MPI_FLOAT, my_rank - 1, 0, MPI_COMM_WORLD, &requests[1] ); 
-        }
-        if (my_rank != comm_sz-1) {
-            // receive the first value of next chunk
-            MPI_Irecv( &next_val, 1, MPI_FLOAT, my_rank + 1, 0, MPI_COMM_WORLD, &requests[3] );
-        }
-        if (my_rank != 0) {
-            // send first value to prev chunk
-            MPI_Isend( &layer_chunk[0], 1, MPI_FLOAT, my_rank - 1, 0, MPI_COMM_WORLD, &requests[0]);
-        }
-        if (my_rank != comm_sz-1) { 
-            // send last value to next chunk
-            MPI_Isend( &layer_chunk[last_pos], 1, MPI_FLOAT, my_rank + 1, 0, MPI_COMM_WORLD, &requests[2]);
-        }
-        
-        //# pragma omp parallel for private(k) // forse si può usare simd
+        // Exchange boundary values with neighboring processes
+        if (my_rank != 0)          MPI_Irecv(&prev_val,              1, MPI_FLOAT, my_rank-1, 0, MPI_COMM_WORLD, &requests[1]);
+        if (my_rank != comm_sz-1)  MPI_Irecv(&next_val,              1, MPI_FLOAT, my_rank+1, 0, MPI_COMM_WORLD, &requests[3]);
+        if (my_rank != 0)          MPI_Isend(&layer_chunk[0],        1, MPI_FLOAT, my_rank-1, 0, MPI_COMM_WORLD, &requests[0]);
+        if (my_rank != comm_sz-1)  MPI_Isend(&layer_chunk[last_pos], 1, MPI_FLOAT, my_rank+1, 0, MPI_COMM_WORLD, &requests[2]);
+
+        // --- Stencil computation
         for( int k=1; k < last_pos; k++ ) {
             layer_chunk[k] = ( layer_chunk_copy[k-1] + layer_chunk_copy[k] + layer_chunk_copy[k+1] ) / 3;
         }
+
         MPI_Waitall ( 4, requests, MPI_STATUSES_IGNORE );
 
-        if (my_rank != 0) {
-            layer_chunk[0] = ( prev_val + layer_chunk_copy[0] + layer_chunk_copy[1] ) / 3;
-        }
-        if (my_rank != comm_sz-1) {
-            layer_chunk[last_pos] = (layer_chunk_copy[last_pos-1] + layer_chunk_copy[last_pos] + next_val) / 3;
-        }
-       
+        if (my_rank != 0)         layer_chunk[0] = (prev_val + layer_chunk_copy[0] + layer_chunk_copy[1]) / 3.0f;
+        if (my_rank != comm_sz-1) layer_chunk[last_pos] = (layer_chunk_copy[last_pos-1] + layer_chunk_copy[last_pos] + next_val) / 3.0f;
+
         // ---------  FIND LOCAL CHUNK MAXIMUMS ---------
         // Note: the first and last positions of the layer are not considered for finding maximums
 
-        struct max_pos local, global;
+        struct max_pos local = {-FLT_MAX, -1};
 
         // Check first position (only if not first chunk)
         if (my_rank != 0) {
             local.max = layer_chunk[0];
             local.pos = 0;
-        } else {
-            local.max = FLT_MIN;
-            local.pos = -1;
         }
 
         // Check middle positions
@@ -210,9 +188,17 @@ void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *po
         }
         
         // --------- FIND GLOBAL MAXIMUM ---------
+        struct max_pos global;
         if (local.pos != -1) local.pos += global_start;
-        MPI_Reduce( &local, &global, 1, MPI_FLOAT_INT, MPI_MAXLOC, 0, MPI_COMM_WORLD );
-        maximum[i]   = global.max;
+        
+        MPI_Reduce(&local, &global, 1, MPI_FLOAT_INT, MPI_MAXLOC, 0, MPI_COMM_WORLD);
+        
+        maximum[i] = global.max;
         positions[i] = global.pos;
     }
+    
+    free(layer_chunk);
+    free(layer_chunk_copy);
+    free(particles_array);
+    free(sqrt_table);
 }
