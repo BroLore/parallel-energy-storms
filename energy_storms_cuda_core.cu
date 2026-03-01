@@ -12,16 +12,15 @@ struct max_pos {
     int pos;
 };
 
-__global__ void layerUpdateKernel(float* layer, int layer_size, int* d_posval, int num_impacts, float threshold) {
+__global__ void layerUpdateKernel(float* layer, int layer_size, int* d_posval, int num_impacts, float threshold, float energy_scale) {
     int myID = blockIdx.x * blockDim.x + threadIdx.x;
 
     if (myID < layer_size) {
-
-        float total_energy_to_add = layer[myID]; // Start with the current energy at this position (non fotto con i float)
+        float total_energy_to_add = layer[myID];    // use register to accumulate energy
 
         for (int j = 0; j < num_impacts; j++) {
             int position = d_posval[j*2];
-            float energy = (float)d_posval[j*2+1] * 1000.0f / layer_size;
+            float energy = (float)d_posval[j*2+1] * energy_scale;
 
             int distance = abs(position - myID) + 1;
             float atenuacion = sqrtf((float)distance);
@@ -112,7 +111,8 @@ __global__ void max_reduction_kernel(struct max_pos* data, int size) {
 }
 
 void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *positions) {
-    float threshold = THRESHOLD / layer_size;
+    float threshold = THRESHOLD / (float)layer_size;
+    float energy_scale = 1000.0f / (float)layer_size;
 
     // - DEFINE DIMENSIONS
     int threadsPerBlock = NUM_THREADS_PER_BLOCK; 
@@ -166,7 +166,7 @@ void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *po
         cudaMemcpy(d_posval, storms[i].posval, sizeof(int) * storms[i].size * 2, cudaMemcpyHostToDevice);
 
         // - Update Layer
-        layerUpdateKernel<<<blocksPerGrid, threadsPerBlock>>>(d_layer, layer_size, d_posval, storms[i].size, threshold);
+        layerUpdateKernel<<<blocksPerGrid, threadsPerBlock>>>(d_layer, layer_size, d_posval, storms[i].size, threshold, energy_scale);
 
         // Copy layer to layer_copy for the next step
         cudaMemcpy(d_layer_copy, d_layer, sizeof(float) * layer_size, cudaMemcpyDeviceToDevice);
