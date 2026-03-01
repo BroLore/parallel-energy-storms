@@ -1,11 +1,12 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <math.h>
+#include <cuda.h>
+
 #include "energy_storms.h"
 
 #define NUM_THREADS_PER_BLOCK 256
 
-#include <cuda.h>
 struct max_pos {
     float max;
     int pos;
@@ -80,6 +81,36 @@ __global__ void local_max_kernel(float* layer, struct max_pos* max_per_block, in
     }
 }
 
+__global__ void max_reduction_kernel(struct max_pos* data, int size) {
+    int myID = blockIdx.x * blockDim.x + threadIdx.x;
+    int local_thread_id = threadIdx.x;
+    int block_size = blockDim.x;
+
+    __shared__ struct max_pos local_max[NUM_THREADS_PER_BLOCK];
+
+    local_max[local_thread_id].max = -INFINITY;
+    local_max[local_thread_id].pos = -1;
+
+    if (myID < size) {
+        local_max[local_thread_id] = data[myID];
+    }
+
+    __syncthreads();
+
+    for (int offset = block_size / 2; offset > 0; offset /= 2) {
+        if (local_thread_id < offset && (myID + offset) < size) {
+            if (local_max[local_thread_id + offset].max > local_max[local_thread_id].max) {
+                local_max[local_thread_id] = local_max[local_thread_id + offset];
+            }
+        }
+        __syncthreads();
+    }
+
+    if (local_thread_id == 0) {
+        data[blockIdx.x] = local_max[0];
+    }
+}
+
 void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *positions) {
     float threshold = THRESHOLD / layer_size;
 
@@ -120,6 +151,7 @@ void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *po
         return;
     }
     
+    // - Allocate array for block local maxima
     struct max_pos *d_block_local_max;
     cudaError_t err4 = cudaMalloc((void**)&d_block_local_max, sizeof(struct max_pos) * blocksPerGrid);
     if (err4 != cudaSuccess) {
@@ -127,18 +159,8 @@ void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *po
         return;
     }
 
-    struct max_pos *h_block_local_max;
-    cudaError_t err5 = cudaMallocHost((void**)&h_block_local_max, sizeof(struct max_pos) * blocksPerGrid);
-    if (err5 != cudaSuccess) {
-        printf("CUDA Host Memory allocation error for block local max: %s\n", cudaGetErrorString(err5));
-        return;
-    }
-
     // ------------------------------------------------------------------------------------------
     for( int i=0; i<num_storms; i++) {
-
-        // - Move the layer to device
-        //cudaMemcpy(d_layer, layer, sizeof(float) * layer_size, cudaMemcpyHostToDevice);
         
         // - Move the particles of the current storm to device
         cudaMemcpy(d_posval, storms[i].posval, sizeof(int) * storms[i].size * 2, cudaMemcpyHostToDevice);
@@ -153,42 +175,30 @@ void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *po
         layer_stancil_kernel<<<blocksPerGrid, threadsPerBlock>>>(d_layer, d_layer_copy, layer_size);
 
 
-        local_max_kernel<<<blocksPerGrid, threadsPerBlock>>>(d_layer, d_block_local_max, layer_size);
+        // - FIND MAXIMUM VALUE AND POSITION
+        int blocks = blocksPerGrid;
+        int blocks_prev = blocks;
+        local_max_kernel<<<blocks, threadsPerBlock>>>(d_layer, d_block_local_max, layer_size);
+    
+        while (blocks > 1) {            
+            blocks_prev = blocks;
+            blocks = (blocks_prev + threadsPerBlock - 1) / threadsPerBlock;
 
-        // - Copy back the updated layer to host
-        cudaDeviceSynchronize();
-        cudaMemcpy(h_block_local_max, d_block_local_max, sizeof(struct max_pos) * blocksPerGrid, cudaMemcpyDeviceToHost);
-        //cudaMemcpy(layer, d_layer, sizeof(float) * layer_size, cudaMemcpyDeviceToHost); // copy back to host
-        
-        // ------------------------------------------------------------------------------------------
+            max_reduction_kernel<<<blocks, threadsPerBlock>>>(d_block_local_max, blocks_prev);            
+        }        
+    
+        // Copy the final result (single element) back to host
         struct max_pos global_max;
-        global_max.max = h_block_local_max[0].max;
-        global_max.pos = h_block_local_max[0].pos;
-        for( int k=1; k<blocksPerGrid; k++ ) {
-            if (h_block_local_max[k].max > global_max.max) {
-                global_max.max = h_block_local_max[k].max;
-                global_max.pos = h_block_local_max[k].pos;
-            }
-        }
+        cudaMemcpy(&global_max, d_block_local_max, sizeof(struct max_pos), cudaMemcpyDeviceToHost);
 
         maximum[i] = global_max.max;
         positions[i] = global_max.pos;
-        /* 4.3. Locate the maximum value in the layer, and its position 
-        for( int k=1; k<layer_size-1; k++ ) {
-            // Check it only if it is a local maximum 
-            if ( layer[k] > layer[k-1] && layer[k] > layer[k+1] ) {
-                if ( layer[k] > maximum[i] ) {
-                    maximum[i] = layer[k];
-                    positions[i] = k;
-                }
-            }
-        }
-        */
     }
 
     // Cleanup
     cudaFree(d_layer);
     cudaFree(d_layer_copy);
     cudaFree(d_posval);
+    cudaFree(d_block_local_max);
     cudaFreeHost(layer);
 }
