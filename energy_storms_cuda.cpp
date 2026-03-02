@@ -34,7 +34,7 @@ void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *po
  */
 int main(int argc, char *argv[]) {
     int i;
-
+    int block_size = 0;
     /* 1.1. Read arguments */
     if (argc<3) {
         fprintf(stderr,"Usage: %s <size> <storm_1_file> [ <storm_i_file> ] ... \n", argv[0] );
@@ -42,13 +42,17 @@ int main(int argc, char *argv[]) {
     }
 
     int layer_size = atoi( argv[1] );
-    int num_storms = argc-2;
+    int num_storms = argc-3;
+
+    block_size = atoi(argv[2]);
+
     Storm* storms = (Storm*) malloc(sizeof(Storm)*num_storms);
 
     /* 1.2. Read storms information */
-    for( i=2; i<argc; i++ ) 
-        storms[i-2] = read_storm_file( argv[i] );
-
+    for( i=3; i<argc; i++ ) 
+        printf("Reading storm file %s\n", argv[i] );
+        storms[i-3] = read_storm_file( argv[i] );
+    
     /* 1.3. Intialize maximum levels to zero */
     float maximum[ num_storms ];
     int positions[ num_storms ];
@@ -56,14 +60,14 @@ int main(int argc, char *argv[]) {
         maximum[i] = 0.0f;
         positions[i] = 0;
     }
-
+ 
     /* 2. Begin time measurement */
     cudaSetDevice(0);
     cudaDeviceSynchronize();
     double ttotal = cp_Wtime();
 
     /* START: Do NOT optimize/parallelize the code of the main program above this point */
-    core(layer_size, num_storms, storms, maximum, positions);
+    core(layer_size, num_storms, storms, maximum, positions, block_size);
     /* END: Do NOT optimize/parallelize the code below this point */
 
     /* 5. End time measurement */

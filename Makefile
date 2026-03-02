@@ -22,6 +22,8 @@ CC=gcc
 MPICC=mpicc
 CUDACC=nvcc -arch=sm_75
 OMPFLAG=-fopenmp
+# extra make variables for different versions
+#BLOCK_SIZE?=256
 
 # Flags for optimization and libs
 FLAGS=-O3
@@ -104,13 +106,16 @@ run_cuda_test_6:
 		srun -N 1 -n 1 ./energy_storms_cuda 20 test_files/test_06_a20_p4_w1
 
 run_cuda_test_7:
-		srun -N 1 -n 1 ./energy_storms_cuda 1000000 test_files/test_07_a1M_p5k_w1 test_files/test_07_a1M_p5k_w2 test_files/test_07_a1M_p5k_w3 test_files/test_07_a1M_p5k_w4
+		srun -N 1 -n 1 ./energy_storms_cuda 1000000 $(BLOCK_SIZE) test_files/test_07_a1M_p5k_w1 test_files/test_07_a1M_p5k_w2 test_files/test_07_a1M_p5k_w3 test_files/test_07_a1M_p5k_w4
 
 run_cuda_test_8:
-		srun -N 1 -n 1 ./energy_storms_cuda 100000000 test_files/test_08_a100M_p1_w1 test_files/test_08_a100M_p1_w2 test_files/test_08_a100M_p1_w3
+		srun -N 1 -n 1 ./energy_storms_cuda 100000000 $(BLOCK_SIZE) test_files/test_08_a100M_p1_w1 test_files/test_08_a100M_p1_w2 test_files/test_08_a100M_p1_w3
 
 run_cuda_test_9_size_16:
 		srun -N 1 -n 1 ./energy_storms_cuda 16 test_files/test_09_a16-17_p3_w1
 
 run_cuda_test_9_size_17:
 		srun -N 1 -n 1 ./energy_storms_cuda 17 test_files/test_09_a16-17_p3_w1
+
+run_cuda_simulation:
+		srun -N 1 -n 1 ./energy_storms_cuda 20000 $(BLOCK_SIZE) test_files/test_02_a30k_p20k_w1 test_files/test_02_a30k_p20k_w2 test_files/test_02_a30k_p20k_w3 test_files/test_02_a30k_p20k_w4 test_files/test_02_a30k_p20k_w5 test_files/test_02_a30k_p20k_w6

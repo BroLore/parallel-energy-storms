@@ -32,6 +32,10 @@ echo '```'
 # Mettiamo il source qui dentro così l'output del custom environment finisce nel blocco di codice
 source /home/guest/init-hpc.sh
 
+# --- Variables ---
+output_file="tabellozza.csv"
+
+
 # --- COMPILATION ---
 echo "Compiling with architecture optimizations..."
 
@@ -48,18 +52,24 @@ echo ""
 # Funcion to run a test and format the output in markdown
 run_formatted_test() {
     local test_num=$1
+    local block_size=$2
     echo "**TEST$test_num Simulation:**"
     echo ""
     
     # Esegue il test 3 volte, wrappando ogni esecuzione nel blocco ```c
     for i in {1..3}; do
         echo '```c'
-        make run_cuda_test_$test_num
+        make run_cuda_test_$test_num BLOCK_SIZE=$block_size
         echo '```'
-        echo ""
     done
 }
-
+run_simulation() {
+    local block_size=$1
+    local test_num=$2
+    OUTPUT=$(run_formatted_test $test_num $block_size 2>&1)
+    OUTPUT_PULITO=$(echo "$OUTPUT" | tr '"' "'")
+    echo "$block_size,$test_num,$OUTPUT_PULITO" >> $output_file
+}
 run_last_test() {
     echo "**TEST9 (16) Simulation:**"
     echo ""
@@ -78,13 +88,17 @@ run_last_test() {
     echo ""
 }
 
+for block_size in 64 128 256 512 1024; do
+    run_simulation $block_size 7
+    run_simulation $block_size 8
+done
+
 # --- Execution ---
-run_formatted_test 1
-run_formatted_test 2
-run_formatted_test 3
-run_formatted_test 4
-run_formatted_test 5
-run_formatted_test 6
-run_formatted_test 7
-run_formatted_test 8
-run_last_test
+#run_formatted_test 1 $1
+#run_formatted_test 2 $1
+#run_formatted_test 3 $1
+#run_formatted_test 4 $1
+#run_formatted_test 5 $1
+#run_formatted_test 6 $1
+#run_formatted_test 7 $1
+#run_formatted_test 8 $1

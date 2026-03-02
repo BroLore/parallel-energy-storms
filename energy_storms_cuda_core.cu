@@ -3,11 +3,13 @@
 #include <math.h>
 #include "energy_storms.h"
 
-#define NUM_THREADS_PER_BLOCK 256
 
 #include <cuda.h>
-
-__global__ void layerUpdateKernel(float* layer, int layer_size, int* d_posval, int num_impacts, float threshold) {
+struct max_pos {
+    float max;
+    int pos;
+};
+__global__ void layerUpdateKernel(float* layer, int layer_size, int* d_posval, int num_impacts, float threshold, int block_size) {
     int myID = blockIdx.x * blockDim.x + threadIdx.x;
 
     if (myID < layer_size) {
@@ -46,7 +48,7 @@ __global__ void local_max_kernel(float* layer, struct max_pos* max_per_block, in
     int block_size = blockDim.x;
 
 
-    __shared__ struct max_pos local_max[NUM_THREADS_PER_BLOCK]; // Assuming blockDim.x <= 256
+    __shared__ struct max_pos *local_max; // Assuming blockDim.x <= 256
 
     local_max[local_thread_id].max = -INFINITY; // Initialize to negative infinity
     local_max[local_thread_id].pos = -1; // Initialize to invalid position
@@ -80,8 +82,10 @@ __global__ void max_reduction_kernel(struct max_pos* data, int size) {
     int myID = blockIdx.x * blockDim.x + threadIdx.x;
     int local_thread_id = threadIdx.x;
     int block_size = blockDim.x;
+    
+    extern __shared__ struct max_pos *local_max;
 
-    __shared__ struct max_pos local_max[NUM_THREADS_PER_BLOCK];
+    
 
     local_max[local_thread_id].max = -INFINITY;
     local_max[local_thread_id].pos = -1;
@@ -105,13 +109,13 @@ __global__ void max_reduction_kernel(struct max_pos* data, int size) {
         data[blockIdx.x] = local_max[0];
     }
 }
-
-void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *positions) {
+            
+void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *positions, int block_size) {
     float threshold = THRESHOLD / layer_size;
 
     // - DEFINE DIMENSIONS
-    int threadsPerBlock = NUM_THREADS_PER_BLOCK; 
-    int blocksPerGrid = (layer_size + threadsPerBlock - 1) / threadsPerBlock; // Calculate blocks needed (ceil division)
+
+    int blocksPerGrid = (layer_size + block_size - 1) / block_size; // Calculate blocks needed (ceil division)
     
     // - ALLOCATE HOST LAYER
     float *layer;
@@ -165,26 +169,26 @@ void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *po
         cudaMemcpy(d_posval, storms[i].posval, sizeof(int) * storms[i].size * 2, cudaMemcpyHostToDevice);
 
         // - Update Layer
-        layerUpdateKernel<<<blocksPerGrid, threadsPerBlock>>>(d_layer, layer_size, d_posval, storms[i].size, threshold);
+        layerUpdateKernel<<<blocksPerGrid, block_size>>>(d_layer, layer_size, d_posval, storms[i].size, threshold, block_size);
 
         // Copy layer to layer_copy for the next step
         cudaMemcpy(d_layer_copy, d_layer, sizeof(float) * layer_size, cudaMemcpyDeviceToDevice);
         
         // - Apply stancil (smoothing - 3 points average)
-        layer_stancil_kernel<<<blocksPerGrid, threadsPerBlock>>>(d_layer, d_layer_copy, layer_size);
+        layer_stancil_kernel<<<blocksPerGrid, block_size>>>(d_layer, d_layer_copy, layer_size);
 
 
         int blocks, blocks_prev;
         
         blocks = blocksPerGrid;
 
-        local_max_kernel<<<blocks, threadsPerBlock>>>(d_layer, d_block_local_max, layer_size);
+        local_max_kernel<<<blocks, block_size>>>(d_layer, d_block_local_max, layer_size);
     
         while (blocks > 1) {            
             blocks_prev = blocks;
-            blocks = (blocks_prev + threadsPerBlock - 1) / threadsPerBlock;
+            blocks = (blocks_prev + block_size - 1) / block_size;
 
-            max_reduction_kernel<<<blocks, threadsPerBlock>>>(d_block_local_max, blocks_prev);            
+            max_reduction_kernel<<<blocks, block_size>>>(d_block_local_max, blocks_prev);            
         }        
     
         // Copy the final result (single element) back to host
