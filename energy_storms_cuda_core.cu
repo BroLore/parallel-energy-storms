@@ -70,11 +70,31 @@ __global__ void layerUpdateKernel(float* layer, float* layer_copy, int layer_siz
     }
 }
 
-__global__ void layer_stancil_kernel(float* layer, float* layer_copy, int layer_size) {
-    int myID = blockIdx.x * blockDim.x + threadIdx.x;
+__global__ void layer_stencil_kernel(float* layer, float* layer_copy, int layer_size) {
+    int globalID = blockIdx.x * blockDim.x + threadIdx.x; // Global thread ID
+    int warpID = threadIdx.x % 32;  // Lane ID within the warp (0-31)
 
-    if (myID > 0 && myID < layer_size - 1) {
-        layer[myID] = (layer_copy[myID - 1] + layer_copy[myID] + layer_copy[myID + 1]) / 3.0f;
+    if (globalID >= layer_size) return;
+
+    // --- READ VALUES
+    float val = layer_copy[globalID];
+    float left  = __shfl_up_sync(0xffffffff, val, 1);
+    float right = __shfl_down_sync(0xffffffff, val, 1);
+
+    // --- HANDLE BOUNDARIES
+    if (warpID == 0 && globalID > 0) { 
+        // Read from global memory (lane -1 doesn't exist)
+        left = layer_copy[globalID - 1]; 
+    }
+    
+    if (warpID == 31 && globalID < layer_size - 1) { 
+        // Read from global memory (lane 32 doesn't exist)
+        right = layer_copy[globalID + 1];
+    }
+
+    // --- APPLY THE STENCIL
+    if (globalID > 0 && globalID < layer_size - 1) {
+        layer[globalID] = (left + val + right) / 3.0f;
     }
 }
 
