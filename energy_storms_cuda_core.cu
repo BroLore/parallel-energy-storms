@@ -48,7 +48,7 @@ __global__ void local_max_kernel(float* layer, struct max_pos* max_per_block, in
     int block_size = blockDim.x;
 
 
-    __shared__ struct max_pos *local_max; // Assuming blockDim.x <= 256
+    extern __shared__ struct max_pos local_max[]; // Assuming blockDim.x <= 256
 
     local_max[local_thread_id].max = -INFINITY; // Initialize to negative infinity
     local_max[local_thread_id].pos = -1; // Initialize to invalid position
@@ -83,7 +83,7 @@ __global__ void max_reduction_kernel(struct max_pos* data, int size) {
     int local_thread_id = threadIdx.x;
     int block_size = blockDim.x;
     
-    extern __shared__ struct max_pos *local_max;
+    extern __shared__ struct max_pos local_max[]; // Assuming blockDim.x <= 256
 
     
 
@@ -182,13 +182,13 @@ void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *po
         
         blocks = blocksPerGrid;
 
-        local_max_kernel<<<blocks, block_size>>>(d_layer, d_block_local_max, layer_size);
+        local_max_kernel<<<blocks,  block_size, block_size * sizeof(struct max_pos)>>>(d_layer, d_block_local_max, layer_size);
     
         while (blocks > 1) {            
             blocks_prev = blocks;
             blocks = (blocks_prev + block_size - 1) / block_size;
 
-            max_reduction_kernel<<<blocks, block_size>>>(d_block_local_max, blocks_prev);            
+            max_reduction_kernel<<<blocks, block_size, block_size * sizeof(struct max_pos)  >>>(d_block_local_max, blocks_prev);            
         }        
     
         // Copy the final result (single element) back to host

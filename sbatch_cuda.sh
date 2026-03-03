@@ -10,9 +10,10 @@
 #SBATCH --qos=students_limit
 #SBATCH --time=00:10:00
 
+# --- Simulation Settings ---
+num_iterations=1000
+
 # Saves the output file into the directory 'slurm_cuda'
-
-
 # %x = job name, %j = job ID
 #SBATCH --output=slurm_cuda/%x_%j.md
 
@@ -33,8 +34,9 @@ echo '```'
 source /home/guest/init-hpc.sh
 
 # --- Variables ---
-output_file="tabellozza.csv"
 
+output_file="out.txt"
+rm -f $output_file
 
 # --- COMPILATION ---
 echo "Compiling with architecture optimizations..."
@@ -53,22 +55,18 @@ echo ""
 run_formatted_test() {
     local test_num=$1
     local block_size=$2
-    echo "**TEST$test_num Simulation:**"
-    echo ""
-    
-    # Esegue il test 3 volte, wrappando ogni esecuzione nel blocco ```c
-    for i in {1..3}; do
-        echo '```c'
-        make run_cuda_test_$test_num BLOCK_SIZE=$block_size
-        echo '```'
-    done
+    # Esegue il test 3 volte per avere una media più affidabile
+    make run_cuda_test_$test_num BLOCK_SIZE=$block_size NUM_ITERATIONS=$num_iterations    
 }
 run_simulation() {
     local block_size=$1
     local test_num=$2
     OUTPUT=$(run_formatted_test $test_num $block_size 2>&1)
+    echo "$OUTPUT"
     OUTPUT_PULITO=$(echo "$OUTPUT" | tr '"' "'")
-    echo "$block_size,$test_num,$OUTPUT_PULITO" >> $output_file
+    #echo "Block Size: $block_size, Test: $test_num, Output: $OUTPUT_PULITO"
+    echo "H $block_size $test_num" >> $output_file
+    echo "$OUTPUT_PULITO" >> $output_file
 }
 run_last_test() {
     echo "**TEST9 (16) Simulation:**"
@@ -88,9 +86,10 @@ run_last_test() {
     echo ""
 }
 
-for block_size in 64 128 256 512 1024; do
-    run_simulation $block_size 7
-    run_simulation $block_size 8
+for block_size in 16 32 64 128 256 512 1024; do
+    
+    run_simulation $block_size 2 
+    #run_simulation $block_size 8
 done
 
 # --- Execution ---
