@@ -6,7 +6,7 @@
 #include "energy_storms.h"
 
 #define NUM_THREADS_PER_BLOCK 256
-#define SHARED_TILE_SIZE 1000  // 1 KB in bytes
+#define SHARED_TILE_SIZE 1024 // 1 KB in bytes
 
 struct Particle {
     int position;
@@ -20,7 +20,7 @@ struct max_pos {
 
 #define MAX_PARTICLES_PER_TILE (SHARED_TILE_SIZE / sizeof(struct Particle))
 
-__global__ void layerUpdateKernel(float* layer, int layer_size, struct Particle* d_particles, int num_impacts, float threshold, float energy_scale) {
+__global__ void layerUpdateKernel(float* layer, float* layer_copy, int layer_size, struct Particle* d_particles, int num_impacts, float threshold, float energy_scale) {
     __shared__ struct Particle s_particles[MAX_PARTICLES_PER_TILE];
     
     int myID = blockIdx.x * blockDim.x + threadIdx.x;   
@@ -66,7 +66,7 @@ __global__ void layerUpdateKernel(float* layer, int layer_size, struct Particle*
     }
 
     if (myID < layer_size) {
-        layer[myID] = total_energy_to_add;
+        layer_copy[myID] = total_energy_to_add;
     }
 }
 
@@ -83,8 +83,7 @@ __global__ void local_max_kernel(float* layer, struct max_pos* max_per_block, in
     int local_thread_id = threadIdx.x;
     int block_size = blockDim.x;
 
-
-    __shared__ struct max_pos local_max[NUM_THREADS_PER_BLOCK]; // Assuming blockDim.x <= 256
+    __shared__ struct max_pos local_max[NUM_THREADS_PER_BLOCK];
 
     local_max[local_thread_id].max = -INFINITY; // Initialize to negative infinity
     local_max[local_thread_id].pos = -1;        // Initialize to invalid position
@@ -195,20 +194,17 @@ void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *po
     }
 
     // ------------------------------------------------------------------------------------------
+
     for( int i=0; i<num_storms; i++) {
         
         // - Move the particles of the current storm to device
         cudaMemcpy(d_particles, storms[i].posval, sizeof(struct Particle) * storms[i].size, cudaMemcpyHostToDevice);
 
         // - Update Layer (with dynamic shared memory)
-        layerUpdateKernel<<<blocksPerGrid, threadsPerBlock, MAX_PARTICLES_PER_TILE * sizeof(struct Particle)>>>(d_layer, layer_size, d_particles, storms[i].size, threshold, energy_scale);
-
-        // Copy layer to layer_copy for the next step
-        cudaMemcpy(d_layer_copy, d_layer, sizeof(float) * layer_size, cudaMemcpyDeviceToDevice);
+        layerUpdateKernel<<<blocksPerGrid, threadsPerBlock>>>(d_layer, d_layer_copy, layer_size, d_particles, storms[i].size, threshold, energy_scale);
         
         // - Apply stancil (smoothing - 3 points average)
-        layer_stancil_kernel<<<blocksPerGrid, threadsPerBlock>>>(d_layer, d_layer_copy, layer_size);
-
+        layer_stencil_kernel<<<blocksPerGrid, threadsPerBlock>>>(d_layer, d_layer_copy, layer_size);
 
         // - FIND MAXIMUM VALUE AND POSITION
         int blocks = blocksPerGrid;
