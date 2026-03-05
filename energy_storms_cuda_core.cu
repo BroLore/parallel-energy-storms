@@ -1,57 +1,112 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <math.h>
+#include <cuda.h>
+
 #include "energy_storms.h"
 
+#define NUM_THREADS_PER_BLOCK num_threads_per_block
+#define SHARED_TILE_SIZE 1024 // 1 KB in bytes
 
-#include <cuda.h>
+struct Particle {
+    int position;
+    int energy;
+};
+
 struct max_pos {
     float max;
     int pos;
 };
-__global__ void layerUpdateKernel(float* layer, int layer_size, int* d_posval, int num_impacts, float threshold, int block_size) {
-    int myID = blockIdx.x * blockDim.x + threadIdx.x;
 
+#define MAX_PARTICLES_PER_TILE (SHARED_TILE_SIZE / sizeof(struct Particle))
+
+__global__ void layerUpdateKernel(float* layer, float* layer_copy, int layer_size, struct Particle* d_particles, int num_impacts, float threshold, float energy_scale) {
+    __shared__ struct Particle s_particles[MAX_PARTICLES_PER_TILE];
+    
+    int myID = blockIdx.x * blockDim.x + threadIdx.x;   
+    int tid = threadIdx.x;
+    int num_tiles = (num_impacts + MAX_PARTICLES_PER_TILE - 1) / MAX_PARTICLES_PER_TILE;
+    
+    float total_energy_to_add = 0.0f;
     if (myID < layer_size) {
+        total_energy_to_add = layer[myID];
+    }
 
-        float total_energy_to_add = layer[myID]; // Start with the current energy at this position (non fotto con i float)
+    for (int t = 0; t < num_tiles; t++) {
 
-        for (int j = 0; j < num_impacts; j++) {
-            int position = d_posval[j*2];
-            float energy = (float)d_posval[j*2+1] * 1000.0f / layer_size;
+        // TILE BOUNDARIES CALCULATION
+        int tile_start = t * MAX_PARTICLES_PER_TILE;
+        int particles_in_tile = (num_impacts - tile_start > MAX_PARTICLES_PER_TILE) 
+                                ? MAX_PARTICLES_PER_TILE 
+                                : (num_impacts - tile_start);
 
-            int distance = abs(position - myID) + 1;
-            float atenuacion = sqrtf((float)distance);  // later try: __fsqrt_rn()
-            float energy_k = energy / atenuacion;
+        // COOPERATIVE LOADING
+        for (int i = tid; i < particles_in_tile; i += blockDim.x) {
+            s_particles[i] = d_particles[tile_start + i];
+        }
+        __syncthreads();
 
-            if (energy_k >= threshold || energy_k <= -threshold) {
-                total_energy_to_add += energy_k;
+        // COMPUTATION
+        if (myID < layer_size) {
+            for (int j = 0; j < particles_in_tile; j++) {
+                int position = s_particles[j].position;
+                float energy = (float)s_particles[j].energy * energy_scale;
+
+                int distance = abs(position - myID) + 1;
+                float atenuacion = sqrtf((float)distance);
+                float energy_k = energy / atenuacion;
+
+                if (energy_k >= threshold || energy_k <= -threshold) {
+                    total_energy_to_add += energy_k;
+                }
             }
         }
+        
+        __syncthreads();
+    }
 
-        // Write to global memory ONLY ONCE at the end
-        layer[myID] = total_energy_to_add;
+    if (myID < layer_size) {
+        layer_copy[myID] = total_energy_to_add;
     }
 }
 
-__global__ void layer_stancil_kernel(float* layer, float* layer_copy, int layer_size) {
-    int myID = blockIdx.x * blockDim.x + threadIdx.x;
+__global__ void layer_stencil_kernel(float* layer, float* layer_copy, int layer_size) {
+    int globalID = blockIdx.x * blockDim.x + threadIdx.x; // Global thread ID
+    int warpID = threadIdx.x % 32;  // Lane ID within the warp (0-31)
 
-    if (myID > 0 && myID < layer_size - 1) {
-        layer[myID] = (layer_copy[myID - 1] + layer_copy[myID] + layer_copy[myID + 1]) / 3.0f;
+    if (globalID >= layer_size) return;
+
+    // --- READ VALUES
+    float val = layer_copy[globalID];
+    float left  = __shfl_up_sync(0xffffffff, val, 1);
+    float right = __shfl_down_sync(0xffffffff, val, 1);
+
+    // --- HANDLE BOUNDARIES
+    if (warpID == 0 && globalID > 0) { 
+        // Read from global memory (lane -1 doesn't exist)
+        left = layer_copy[globalID - 1]; 
+    }
+    
+    if (warpID == 31 && globalID < layer_size - 1) { 
+        // Read from global memory (lane 32 doesn't exist)
+        right = layer_copy[globalID + 1];
+    }
+
+    // --- APPLY THE STENCIL
+    if (globalID > 0 && globalID < layer_size - 1) {
+        layer[globalID] = (left + val + right) / 3.0f;
     }
 }
 
-__global__ void local_max_kernel(float* layer, struct max_pos* max_per_block, int layer_size) {
+__global__ void local_max_kernel(float* layer, struct max_pos* max_per_block, int layer_size, int num_threads_per_block) {
     int myID = blockIdx.x * blockDim.x + threadIdx.x;
     int local_thread_id = threadIdx.x;
     int block_size = blockDim.x;
 
-
-    extern __shared__ struct max_pos local_max[]; // Assuming blockDim.x <= 256
+    __shared__ struct max_pos local_max[NUM_THREADS_PER_BLOCK];
 
     local_max[local_thread_id].max = -INFINITY; // Initialize to negative infinity
-    local_max[local_thread_id].pos = -1; // Initialize to invalid position
+    local_max[local_thread_id].pos = -1;        // Initialize to invalid position
 
     if (myID < layer_size) {
         if (layer[myID] > local_max[local_thread_id].max) {
@@ -63,7 +118,7 @@ __global__ void local_max_kernel(float* layer, struct max_pos* max_per_block, in
     __syncthreads();
 
     // Reduction to find the maximum in the block
-    for (int offset = block_size / 2; offset > 0; offset /= 2) {
+    for (int offset = num_threads_per_block / 2; offset > 0; offset /= 2) {
         if (local_thread_id < offset) {
             if (local_max[local_thread_id + offset].max > local_max[local_thread_id].max) {
                 local_max[local_thread_id] = local_max[local_thread_id + offset];
@@ -78,14 +133,12 @@ __global__ void local_max_kernel(float* layer, struct max_pos* max_per_block, in
     }
 }
 
-__global__ void max_reduction_kernel(struct max_pos* data, int size) {
+__global__ void max_reduction_kernel(struct max_pos* data, int size, int num_threads_per_block) {
     int myID = blockIdx.x * blockDim.x + threadIdx.x;
     int local_thread_id = threadIdx.x;
     int block_size = blockDim.x;
-    
-    extern __shared__ struct max_pos local_max[]; // Assuming blockDim.x <= 256
 
-    
+    __shared__ struct max_pos local_max[num_threads_per_block];
 
     local_max[local_thread_id].max = -INFINITY;
     local_max[local_thread_id].pos = -1;
@@ -96,7 +149,7 @@ __global__ void max_reduction_kernel(struct max_pos* data, int size) {
 
     __syncthreads();
 
-    for (int offset = block_size / 2; offset > 0; offset /= 2) {
+    for (int offset = num_threads_per_block / 2; offset > 0; offset /= 2) {
         if (local_thread_id < offset && (myID + offset) < size) {
             if (local_max[local_thread_id + offset].max > local_max[local_thread_id].max) {
                 local_max[local_thread_id] = local_max[local_thread_id + offset];
@@ -109,13 +162,14 @@ __global__ void max_reduction_kernel(struct max_pos* data, int size) {
         data[blockIdx.x] = local_max[0];
     }
 }
-            
-void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *positions, int block_size) {
-    float threshold = THRESHOLD / layer_size;
+
+void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *positions, int num_threads_per_block) {
+    float threshold = THRESHOLD / (float)layer_size;
+    float energy_scale = 1000.0f / (float)layer_size;
 
     // - DEFINE DIMENSIONS
-
-    int blocksPerGrid = (layer_size + block_size - 1) / block_size; // Calculate blocks needed (ceil division)
+    int threadsPerBlock = NUM_THREADS_PER_BLOCK; 
+    int blocksPerGrid = (layer_size + threadsPerBlock - 1) / threadsPerBlock; // Calculate blocks needed (ceil division)
     
     // - ALLOCATE HOST LAYER
     float *layer;
@@ -139,19 +193,19 @@ void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *po
         return;
     }
 
-    // - POSVAL ARRAY ALLOCATION ON DEVICE
+    // - PARTICLES ARRAY ALLOCATION ON DEVICE
     int max_storm_size = 0;
     for(int i=0; i<num_storms; i++) { 
         if(storms[i].size > max_storm_size) max_storm_size = storms[i].size; 
     }
-    int *d_posval;
-    cudaError_t err3 = cudaMalloc((void**)&d_posval, max_storm_size * 2 * sizeof(int)); // * 2 sice each particle has position and energy 
+    struct Particle *d_particles;
+    cudaError_t err3 = cudaMalloc((void**)&d_particles, max_storm_size * sizeof(struct Particle));
     if (err3 != cudaSuccess) {
         printf("CUDA Error allocating device particles array: %s\n", cudaGetErrorString(err3));
         return;
     }
     
-    // -Allocate array for block local maxima
+    // - Allocate array for block local maxima
     struct max_pos *d_block_local_max;
     cudaError_t err4 = cudaMalloc((void**)&d_block_local_max, sizeof(struct max_pos) * blocksPerGrid);
     if (err4 != cudaSuccess) {
@@ -160,35 +214,28 @@ void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *po
     }
 
     // ------------------------------------------------------------------------------------------
-    for( int i=0; i<num_storms; i++) {
 
-        // - Move the layer to device
-        //cudaMemcpy(d_layer, layer, sizeof(float) * layer_size, cudaMemcpyHostToDevice);
+    for( int i=0; i<num_storms; i++) {
         
         // - Move the particles of the current storm to device
-        cudaMemcpy(d_posval, storms[i].posval, sizeof(int) * storms[i].size * 2, cudaMemcpyHostToDevice);
+        cudaMemcpy(d_particles, storms[i].posval, sizeof(struct Particle) * storms[i].size, cudaMemcpyHostToDevice);
 
-        // - Update Layer
-        layerUpdateKernel<<<blocksPerGrid, block_size>>>(d_layer, layer_size, d_posval, storms[i].size, threshold, block_size);
-
-        // Copy layer to layer_copy for the next step
-        cudaMemcpy(d_layer_copy, d_layer, sizeof(float) * layer_size, cudaMemcpyDeviceToDevice);
+        // - Update Layer (with dynamic shared memory)
+        layerUpdateKernel<<<blocksPerGrid, threadsPerBlock>>>(d_layer, d_layer_copy, layer_size, d_particles, storms[i].size, threshold, energy_scale);
         
         // - Apply stancil (smoothing - 3 points average)
-        layer_stancil_kernel<<<blocksPerGrid, block_size>>>(d_layer, d_layer_copy, layer_size);
+        layer_stencil_kernel<<<blocksPerGrid, threadsPerBlock>>>(d_layer, d_layer_copy, layer_size);
 
-
-        int blocks, blocks_prev;
-        
-        blocks = blocksPerGrid;
-
-        local_max_kernel<<<blocks,  block_size, block_size * sizeof(struct max_pos)>>>(d_layer, d_block_local_max, layer_size);
+        // - FIND MAXIMUM VALUE AND POSITION
+        int blocks = blocksPerGrid;
+        int blocks_prev = blocks;
+        local_max_kernel<<<blocks, threadsPerBlock>>>(d_layer, d_block_local_max, layer_size);
     
         while (blocks > 1) {            
             blocks_prev = blocks;
-            blocks = (blocks_prev + block_size - 1) / block_size;
+            blocks = (blocks_prev + threadsPerBlock - 1) / threadsPerBlock;
 
-            max_reduction_kernel<<<blocks, block_size, block_size * sizeof(struct max_pos)  >>>(d_block_local_max, blocks_prev);            
+            max_reduction_kernel<<<blocks, threadsPerBlock>>>(d_block_local_max, blocks_prev);            
         }        
     
         // Copy the final result (single element) back to host
@@ -197,23 +244,12 @@ void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *po
 
         maximum[i] = global_max.max;
         positions[i] = global_max.pos;
-        /* 4.3. Locate the maximum value in the layer, and its position 
-        for( int k=1; k<layer_size-1; k++ ) {
-            // Check it only if it is a local maximum 
-            if ( layer[k] > layer[k-1] && layer[k] > layer[k+1] ) {
-                if ( layer[k] > maximum[i] ) {
-                    maximum[i] = layer[k];
-                    positions[i] = k;
-                }
-            }
-        }
-        */
     }
 
     // Cleanup
     cudaFree(d_layer);
     cudaFree(d_layer_copy);
-    cudaFree(d_posval);
+    cudaFree(d_particles);
     cudaFree(d_block_local_max);
     cudaFreeHost(layer);
 }
