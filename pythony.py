@@ -40,15 +40,19 @@ def csv_builder():
 
 
 fail_counter = csv_builder()
+
 with open('tabellozza.csv', newline='') as csvfile:
     reader = csv.DictReader(csvfile)
+    
     for row in reader:
         key = (row["Block_Size"], row["Test"])
         if key not in data.keys():
             data[key] = []
         data[key].append(float(row["Time"]))
+    
     mean = {}
     stddev = {}
+
     for key, valori in data.items():
         mean[key] = statistics.fmean(valori)
         stddev[key] = statistics.stdev(valori)
