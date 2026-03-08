@@ -121,3 +121,5 @@ fabric.properties
 .DS_Store
 /slurm_cuda
 /testing/slurm_cuda
+/testing/csv_results
+/testing/custom_test_files

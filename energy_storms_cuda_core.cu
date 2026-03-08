@@ -9,8 +9,8 @@
 #define SHARED_TILE_SIZE 1024 // 1 KB in bytes
 
 struct Particle {
-    int position;
-    int energy;
+    float energy;
+    int position;  
 };
 
 struct max_pos {
@@ -20,7 +20,7 @@ struct max_pos {
 
 #define MAX_PARTICLES_PER_TILE (SHARED_TILE_SIZE / sizeof(struct Particle))
 
-__global__ void layerUpdateKernel(float* layer, float* layer_copy, int layer_size, struct Particle* d_particles, int num_impacts, float threshold, float energy_scale) {
+__global__ void layerUpdateKernel(float* layer, float* layer_copy, int layer_size, struct Particle* d_particles, int num_impacts, float threshold) {
     __shared__ struct Particle s_particles[MAX_PARTICLES_PER_TILE];
     
     int myID = blockIdx.x * blockDim.x + threadIdx.x;   
@@ -50,7 +50,7 @@ __global__ void layerUpdateKernel(float* layer, float* layer_copy, int layer_siz
         if (myID < layer_size) {
             for (int j = 0; j < particles_in_tile; j++) {
                 int position = s_particles[j].position;
-                float energy = (float)s_particles[j].energy * energy_scale;
+                float energy = s_particles[j].energy;
 
                 int distance = abs(position - myID) + 1;
                 float atenuacion = sqrtf((float)distance);
@@ -98,12 +98,21 @@ __global__ void layer_stencil_kernel(float* layer, float* layer_copy, int layer_
     }
 }
 
+__global__ void energy_scale_kernel(int *d_posval, struct Particle* d_particles, int num_particles, int layer_size) {
+    int myID = blockIdx.x * blockDim.x + threadIdx.x;
+    
+    if (myID < num_particles) {
+        d_particles[myID].position = d_posval[myID*2];
+        d_particles[myID].energy = (float)d_posval[myID*2+1] * 1000.0f / layer_size;
+    }
+}
+
 __global__ void local_max_kernel(float* layer, struct max_pos* max_per_block, int layer_size) {
     int myID = blockIdx.x * blockDim.x + threadIdx.x;
     int local_thread_id = threadIdx.x;
     int block_size = blockDim.x;
 
-    __shared__ struct max_pos local_max[NUM_THREADS_PER_BLOCK];
+    extern __shared__ struct max_pos local_max[];
 
     local_max[local_thread_id].max = -INFINITY; // Initialize to negative infinity
     local_max[local_thread_id].pos = -1;        // Initialize to invalid position
@@ -138,7 +147,7 @@ __global__ void max_reduction_kernel(struct max_pos* data, int size) {
     int local_thread_id = threadIdx.x;
     int block_size = blockDim.x;
 
-    __shared__ struct max_pos local_max[NUM_THREADS_PER_BLOCK];
+    extern __shared__ struct max_pos local_max[];
 
     local_max[local_thread_id].max = -INFINITY;
     local_max[local_thread_id].pos = -1;
@@ -165,7 +174,6 @@ __global__ void max_reduction_kernel(struct max_pos* data, int size) {
 
 void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *positions) {
     float threshold = THRESHOLD / (float)layer_size;
-    float energy_scale = 1000.0f / (float)layer_size;
 
     // - DEFINE DIMENSIONS
     int threadsPerBlock = NUM_THREADS_PER_BLOCK; 
@@ -192,12 +200,11 @@ void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *po
         printf("CUDA Error allocating device layer copy: %s\n", cudaGetErrorString(err2));
         return;
     }
-
+    
     // - PARTICLES ARRAY ALLOCATION ON DEVICE
     int max_storm_size = 0;
-    for(int i=0; i<num_storms; i++) { 
-        if(storms[i].size > max_storm_size) max_storm_size = storms[i].size; 
-    }
+    for(int i=0; i<num_storms; i++) {  if(storms[i].size > max_storm_size) max_storm_size = storms[i].size;  }
+    
     struct Particle *d_particles;
     cudaError_t err3 = cudaMalloc((void**)&d_particles, max_storm_size * sizeof(struct Particle));
     if (err3 != cudaSuccess) {
@@ -205,11 +212,18 @@ void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *po
         return;
     }
     
+    int *d_posval;
+    cudaError_t err4 = cudaMalloc((void**)&d_posval, max_storm_size * sizeof(int) * 2);
+    if (err4 != cudaSuccess) {
+        printf("CUDA Error allocating device posval array: %s\n", cudaGetErrorString(err4));
+        return;
+    }
+    
     // - Allocate array for block local maxima
     struct max_pos *d_block_local_max;
-    cudaError_t err4 = cudaMalloc((void**)&d_block_local_max, sizeof(struct max_pos) * blocksPerGrid);
-    if (err4 != cudaSuccess) {
-        printf("CUDA Error allocating device block local max array: %s\n", cudaGetErrorString(err4));
+    cudaError_t err5 = cudaMalloc((void**)&d_block_local_max, sizeof(struct max_pos) * blocksPerGrid);
+    if (err5 != cudaSuccess) {
+        printf("CUDA Error allocating device block local max array: %s\n", cudaGetErrorString(err5));
         return;
     }
 
@@ -218,10 +232,14 @@ void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *po
     for( int i=0; i<num_storms; i++) {
         
         // - Move the particles of the current storm to device
-        cudaMemcpy(d_particles, storms[i].posval, sizeof(struct Particle) * storms[i].size, cudaMemcpyHostToDevice);
+        cudaMemcpy(d_posval, storms[i].posval, sizeof(int) * storms[i].size * 2, cudaMemcpyHostToDevice);
+
+        // - Apply energy scaling on device
+        int particleBlocks = (storms[i].size + threadsPerBlock - 1) / threadsPerBlock;
+        energy_scale_kernel<<<particleBlocks, threadsPerBlock>>>(d_posval, d_particles, storms[i].size, layer_size);
 
         // - Update Layer (with dynamic shared memory)
-        layerUpdateKernel<<<blocksPerGrid, threadsPerBlock>>>(d_layer, d_layer_copy, layer_size, d_particles, storms[i].size, threshold, energy_scale);
+        layerUpdateKernel<<<blocksPerGrid, threadsPerBlock>>>(d_layer, d_layer_copy, layer_size, d_particles, storms[i].size, threshold);
         
         // - Apply stancil (smoothing - 3 points average)
         layer_stencil_kernel<<<blocksPerGrid, threadsPerBlock>>>(d_layer, d_layer_copy, layer_size);
@@ -229,13 +247,13 @@ void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *po
         // - FIND MAXIMUM VALUE AND POSITION
         int blocks = blocksPerGrid;
         int blocks_prev = blocks;
-        local_max_kernel<<<blocks, threadsPerBlock>>>(d_layer, d_block_local_max, layer_size);
+        local_max_kernel<<<blocks, threadsPerBlock, threadsPerBlock * sizeof(struct max_pos)>>>(d_layer, d_block_local_max, layer_size);
     
         while (blocks > 1) {            
             blocks_prev = blocks;
             blocks = (blocks_prev + threadsPerBlock - 1) / threadsPerBlock;
 
-            max_reduction_kernel<<<blocks, threadsPerBlock>>>(d_block_local_max, blocks_prev);            
+            max_reduction_kernel<<<blocks, threadsPerBlock, threadsPerBlock * sizeof(struct max_pos)>>>(d_block_local_max, blocks_prev);            
         }        
     
         // Copy the final result (single element) back to host
@@ -250,6 +268,7 @@ void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *po
     cudaFree(d_layer);
     cudaFree(d_layer_copy);
     cudaFree(d_particles);
+    cudaFree(d_posval);
     cudaFree(d_block_local_max);
     cudaFreeHost(layer);
 }
