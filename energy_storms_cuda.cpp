@@ -34,7 +34,8 @@ void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *po
  */
 int main(int argc, char *argv[]) {
     
-    if (argc < 9) { // 1 (eseguibile) + 1 (size) + 1 (block) + 6 (files) = 9
+    // Required args: executable, layer_size, block_size, num_iterations, at least 1 storm file
+    if (argc < 5) {
         fprintf(stderr, "Errore: Argomenti insufficienti! Ricevuti: %d\n", argc);
         exit(1);
     }

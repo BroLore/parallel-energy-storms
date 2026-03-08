@@ -114,7 +114,7 @@ run_cuda_profile:
 		srun -N 1 -n 1 nsys profile --stats=true --force-overwrite=true -o report_energy_storms ./energy_storms_cuda 20000 test_files/test_02_a30k_p20k_w1 test_files/test_02_a30k_p20k_w2 test_files/test_02_a30k_p20k_w3 test_files/test_02_a30k_p20k_w4 test_files/test_02_a30k_p20k_w5 test_files/test_02_a30k_p20k_w6
 
 run_cuda_test_1:
-		srun -N 1 -n 1 ./energy_storms_cuda 20 $(BLOCK_SIZE) $(NUM_ITERATIONS) test_files/test_01_a35_p8_w1 test_files/test_01_a35_p7_w2 test_files/test_01_a35_p5_w3 test_files/test_01_a35_p8_w4
+		srun -N 1 -n 1 ./energy_storms_cuda 20 $(BLOCK_SIZE) $(NUM_ITERATIONS) test_files/test_01_a35_p5_w3 test_files/test_01_a35_p7_w2 test_files/test_01_a35_p8_w3 test_files/test_01_a35_p8_w4
 
 run_cuda_test_2:
 		srun -N 1 -n 1 ./energy_storms_cuda 20000 $(BLOCK_SIZE) $(NUM_ITERATIONS) test_files/test_02_a30k_p20k_w1 test_files/test_02_a30k_p20k_w2 test_files/test_02_a30k_p20k_w3 test_files/test_02_a30k_p20k_w4 test_files/test_02_a30k_p20k_w5 test_files/test_02_a30k_p20k_w6
@@ -137,8 +137,8 @@ run_cuda_test_7:
 run_cuda_test_8:
 		srun -N 1 -n 1 ./energy_storms_cuda 100000000 $(BLOCK_SIZE) $(NUM_ITERATIONS) test_files/test_08_a100M_p1_w1 test_files/test_08_a100M_p1_w2 test_files/test_08_a100M_p1_w3
 
-run_seq_test_9_size_16:
-		./energy_storms_seq 16 $(BLOCK_SIZE) $(NUM_ITERATIONS) test_files/test_09_a16-17_p3_w1
+run_cuda_test_9:
+		srun -N 1 -n 1 ./energy_storms_cuda 16 $(BLOCK_SIZE) $(NUM_ITERATIONS) test_files/test_09_a16-17_p3_w1
 
-run_seq_test_9_size_17:
-		./energy_storms_seq 17 $(BLOCK_SIZE) $(NUM_ITERATIONS) test_files/test_09_a16-17_p3_w1
+run_cuda_test_10:
+		srun -N 1 -n 1 ./energy_storms_cuda 17 $(BLOCK_SIZE) $(NUM_ITERATIONS) test_files/test_09_a16-17_p3_w1
