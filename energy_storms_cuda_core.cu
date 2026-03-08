@@ -179,15 +179,6 @@ void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *po
     int threadsPerBlock = NUM_THREADS_PER_BLOCK; 
     int blocksPerGrid = (layer_size + threadsPerBlock - 1) / threadsPerBlock; // Calculate blocks needed (ceil division)
     
-    // - ALLOCATE HOST LAYER
-    float *layer;
-    cudaError_t err0 = cudaMallocHost((void**)&layer, layer_size * sizeof(float));
-    if (err0 != cudaSuccess) {
-        printf("CUDA Host Memory allocation error\n");
-        return;
-    }
-    memset(layer, 0, layer_size * sizeof(float));
-
     // - ALLOCATE DEVICE LAYER
     float *d_layer, *d_layer_copy;
     cudaError_t err1 = cudaMalloc((void**)&d_layer,      sizeof(float) * layer_size);
@@ -200,6 +191,7 @@ void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *po
         printf("CUDA Error allocating device layer copy: %s\n", cudaGetErrorString(err2));
         return;
     }
+    cudaMemset(d_layer, 0, sizeof(float) * layer_size); // Initialize layer to zero
     
     // - PARTICLES ARRAY ALLOCATION ON DEVICE
     int max_storm_size = 0;
@@ -270,5 +262,4 @@ void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *po
     cudaFree(d_particles);
     cudaFree(d_posval);
     cudaFree(d_block_local_max);
-    cudaFreeHost(layer);
 }
