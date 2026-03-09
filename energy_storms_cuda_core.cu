@@ -176,8 +176,8 @@ void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *po
     float threshold = THRESHOLD / (float)layer_size;
 
     // - DEFINE DIMENSIONS
-    int threadsPerBlock = NUM_THREADS_PER_BLOCK; 
-    int blocksPerGrid = (layer_size + threadsPerBlock - 1) / threadsPerBlock; // Calculate blocks needed (ceil division)
+    int blocks_size = NUM_THREADS_PER_BLOCK; 
+    int grid_size = (layer_size + blocks_size - 1) / blocks_size; // Calculate blocks needed (ceil division)
     
     // - ALLOCATE DEVICE LAYER
     float *d_layer, *d_layer_copy;
@@ -213,7 +213,7 @@ void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *po
     
     // - Allocate array for block local maxima
     struct max_pos *d_block_local_max;
-    cudaError_t err5 = cudaMalloc((void**)&d_block_local_max, sizeof(struct max_pos) * blocksPerGrid);
+    cudaError_t err5 = cudaMalloc((void**)&d_block_local_max, sizeof(struct max_pos) * grid_size);
     if (err5 != cudaSuccess) {
         printf("CUDA Error allocating device block local max array: %s\n", cudaGetErrorString(err5));
         return;
@@ -227,25 +227,25 @@ void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *po
         cudaMemcpy(d_posval, storms[i].posval, sizeof(int) * storms[i].size * 2, cudaMemcpyHostToDevice);
 
         // - Apply energy scaling on device
-        int particleBlocks = (storms[i].size + threadsPerBlock - 1) / threadsPerBlock;
-        energy_scale_kernel<<<particleBlocks, threadsPerBlock>>>(d_posval, d_particles, storms[i].size, layer_size);
+        int particle_grid_size = (storms[i].size + blocks_size - 1) / blocks_size;
+        energy_scale_kernel<<<particle_grid_size, blocks_size>>>(d_posval, d_particles, storms[i].size, layer_size);
 
         // - Update Layer (with dynamic shared memory)
-        layerUpdateKernel<<<blocksPerGrid, threadsPerBlock>>>(d_layer, d_layer_copy, layer_size, d_particles, storms[i].size, threshold);
+        layerUpdateKernel<<<grid_size, blocks_size>>>(d_layer, d_layer_copy, layer_size, d_particles, storms[i].size, threshold);
         
         // - Apply stancil (smoothing - 3 points average)
-        layer_stencil_kernel<<<blocksPerGrid, threadsPerBlock>>>(d_layer, d_layer_copy, layer_size);
+        layer_stencil_kernel<<<grid_size, blocks_size>>>(d_layer, d_layer_copy, layer_size);
 
         // - FIND MAXIMUM VALUE AND POSITION
-        int blocks = blocksPerGrid;
-        int blocks_prev = blocks;
-        local_max_kernel<<<blocks, threadsPerBlock, threadsPerBlock * sizeof(struct max_pos)>>>(d_layer, d_block_local_max, layer_size);
+        int n_blocks = grid_size;
+        int n_blocks_prev = n_blocks;
+        local_max_kernel<<<n_blocks, blocks_size, blocks_size * sizeof(struct max_pos)>>>(d_layer, d_block_local_max, layer_size);
     
-        while (blocks > 1) {            
-            blocks_prev = blocks;
-            blocks = (blocks_prev + threadsPerBlock - 1) / threadsPerBlock;
+        while (n_blocks > 1) {            
+            n_blocks_prev = n_blocks;
+            n_blocks = (n_blocks_prev + blocks_size - 1) / blocks_size;
 
-            max_reduction_kernel<<<blocks, threadsPerBlock, threadsPerBlock * sizeof(struct max_pos)>>>(d_block_local_max, blocks_prev);            
+            max_reduction_kernel<<<n_blocks, blocks_size, blocks_size * sizeof(struct max_pos)>>>(d_block_local_max, n_blocks_prev);            
         }        
     
         // Copy the final result (single element) back to host
