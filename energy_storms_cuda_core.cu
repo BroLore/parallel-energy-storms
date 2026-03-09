@@ -106,7 +106,7 @@ __global__ void energy_scale_kernel(int *d_posval, struct Particle* d_particles,
     }
 }
 
-__global__ void local_max_kernel(float* layer, struct max_pos* max_per_block, int layer_size) {
+__global__ void local_max_kernel(float* layer, struct max_pos* max_per_block, int layer_size, int num_threads_per_block) {
     int myID = blockIdx.x * blockDim.x + threadIdx.x;
     int local_thread_id = threadIdx.x;
     int block_size = blockDim.x;
@@ -126,7 +126,7 @@ __global__ void local_max_kernel(float* layer, struct max_pos* max_per_block, in
     __syncthreads();
 
     // Reduction to find the maximum in the block
-    for (int offset = block_size / 2; offset > 0; offset /= 2) {
+    for (int offset = num_threads_per_block / 2; offset > 0; offset /= 2) {
         if (local_thread_id < offset) {
             if (local_max[local_thread_id + offset].max > local_max[local_thread_id].max) {
                 local_max[local_thread_id] = local_max[local_thread_id + offset];
@@ -141,7 +141,7 @@ __global__ void local_max_kernel(float* layer, struct max_pos* max_per_block, in
     }
 }
 
-__global__ void max_reduction_kernel(struct max_pos* data, int size) {
+__global__ void max_reduction_kernel(struct max_pos* data, int size, int num_threads_per_block) {
     int myID = blockIdx.x * blockDim.x + threadIdx.x;
     int local_thread_id = threadIdx.x;
     int block_size = blockDim.x;
@@ -157,7 +157,7 @@ __global__ void max_reduction_kernel(struct max_pos* data, int size) {
 
     __syncthreads();
 
-    for (int offset = block_size / 2; offset > 0; offset /= 2) {
+    for (int offset = num_threads_per_block / 2; offset > 0; offset /= 2) {
         if (local_thread_id < offset && (myID + offset) < size) {
             if (local_max[local_thread_id + offset].max > local_max[local_thread_id].max) {
                 local_max[local_thread_id] = local_max[local_thread_id + offset];
@@ -222,7 +222,7 @@ void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *po
     for( int i=0; i<num_storms; i++) {
         
         // - Move the particles of the current storm to device
-        cudaMemcpy(d_posval, storms[i].posval, sizeof(int) * storms[i].size * 2, cudaMemcpyHostToDevice);
+        cudaMemcpy(d_particles, storms[i].posval, sizeof(struct Particle) * storms[i].size, cudaMemcpyHostToDevice);
 
         // - Apply energy scaling on device
         int particleBlocks = (storms[i].size + threadsPerBlock - 1) / threadsPerBlock;
