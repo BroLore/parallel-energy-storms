@@ -74,8 +74,9 @@ clean:
 # Compile in debug mode
 debug:
 		make DEBUG=-DDEBUG
+
 run_seq_test_1:
-		./energy_storms_seq 20 test_files/test_01_a35_p8_w1 test_files/test_01_a35_p7_w2 test_files/test_01_a35_p5_w3 test_files/test_01_a35_p8_w4
+		./energy_storms_seq 35 test_files/test_01_a35_p8_w1 test_files/test_01_a35_p7_w2 test_files/test_01_a35_p5_w3 test_files/test_01_a35_p8_w4
 
 run_seq_test_2:
 		./energy_storms_seq 20000 test_files/test_02_a30k_p20k_w1 test_files/test_02_a30k_p20k_w2 test_files/test_02_a30k_p20k_w3 test_files/test_02_a30k_p20k_w4 test_files/test_02_a30k_p20k_w5 test_files/test_02_a30k_p20k_w6
@@ -110,11 +111,14 @@ run_mpi:
 run_cuda:
 		srun -N 1 -n 1 ./energy_storms_cuda 20000 test_files/test_02_a30k_p20k_w1 test_files/test_02_a30k_p20k_w2 test_files/test_02_a30k_p20k_w3 test_files/test_02_a30k_p20k_w4 test_files/test_02_a30k_p20k_w5 test_files/test_02_a30k_p20k_w6
 
+
+# Targets for testing (used by testing/Makefile)
+
 run_cuda_profile:
 		srun -N 1 -n 1 nsys profile --stats=true --force-overwrite=true -o report_energy_storms ./energy_storms_cuda 20000 test_files/test_02_a30k_p20k_w1 test_files/test_02_a30k_p20k_w2 test_files/test_02_a30k_p20k_w3 test_files/test_02_a30k_p20k_w4 test_files/test_02_a30k_p20k_w5 test_files/test_02_a30k_p20k_w6
 
 run_cuda_test_1:
-		srun -N 1 -n 1 ./energy_storms_cuda 20 $(BLOCK_SIZE) $(NUM_ITERATIONS) test_files/test_01_a35_p5_w3 test_files/test_01_a35_p7_w2 test_files/test_01_a35_p8_w3 test_files/test_01_a35_p8_w4
+		srun -N 1 -n 1 ./energy_storms_cuda 35 $(BLOCK_SIZE) $(NUM_ITERATIONS) test_files/test_01_a35_p8_w1 test_files/test_01_a35_p7_w2 test_files/test_01_a35_p5_w3 test_files/test_01_a35_p8_w4
 
 run_cuda_test_2:
 		srun -N 1 -n 1 ./energy_storms_cuda 20000 $(BLOCK_SIZE) $(NUM_ITERATIONS) test_files/test_02_a30k_p20k_w1 test_files/test_02_a30k_p20k_w2 test_files/test_02_a30k_p20k_w3 test_files/test_02_a30k_p20k_w4 test_files/test_02_a30k_p20k_w5 test_files/test_02_a30k_p20k_w6
