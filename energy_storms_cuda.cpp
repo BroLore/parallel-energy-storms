@@ -34,19 +34,11 @@ void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *po
  */
 int main(int argc, char *argv[]) {
     
-    // Required args: executable, layer_size, block_size, num_iterations, at least 1 storm file
-    if (argc < 5) {
-        fprintf(stderr, "Errore: Argomenti insufficienti! Ricevuti: %d\n", argc);
-        exit(1);
-    }
+    //for (int i=0; i<argc; i++)
+    //    printf("argv[%d] = %s\n", i, argv[i] );    
+
     int i;
     int block_size = 0;
-    /* 1.1. Read arguments */
-    if (argc<3) {
-        fprintf(stderr,"Usage: %s <size> <storm_1_file> [ <storm_i_file> ] ... \n", argv[0] );
-        exit( EXIT_FAILURE );
-    }
-
     int layer_size = atoi( argv[1] );
     block_size = atoi(argv[2]);
     int num_iterations = atoi(argv[3]);
@@ -54,13 +46,13 @@ int main(int argc, char *argv[]) {
     
     /* 1.3. Intialize maximum levels to zero */
     for (int k=0; k < num_iterations ; k++) {
-    Storm* storms = (Storm*) malloc(sizeof(Storm)*num_storms);
-    float maximum[ num_storms ];
-    int positions[ num_storms ];
+        Storm* storms = (Storm*) malloc(sizeof(Storm)*num_storms);
+        float maximum[ num_storms ];
+        int positions[ num_storms ];
         /* 1.2. Read storms information */
         for( i=4; i<argc; i++ ) {
-        storms[i-4] = read_storm_file( argv[i] );
-    }
+            storms[i-4] = read_storm_file( argv[i] );
+        }
         for (i=0; i<num_storms; i++) {
             maximum[i] = 0.0f;
             positions[i] = 0;

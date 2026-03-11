@@ -2,14 +2,6 @@
 
 ################################################################################
 # Sequential CUDA test orchestrator for single-job cluster environments.
-#
-# Submits one test at a time, waits for completion (via squeue polling), parses
-# that test's raw file, then submits the next test.
-#
-# Usage examples:
-#   ./run_all_tests_sequential.sh
-#   ./run_all_tests_sequential.sh 2 5 7
-#   POLL_INTERVAL=10 ./run_all_tests_sequential.sh 1 2 3
 ################################################################################
 
 set -euo pipefail
@@ -18,6 +10,14 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 RUN_SCRIPT="${SCRIPT_DIR}/run_cuda_tests_slurm.sh"
 PARSER_SCRIPT="${SCRIPT_DIR}/pythony.py"
 POLL_INTERVAL="${POLL_INTERVAL:-15}"
+
+ROOT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
+
+make -C "$ROOT_DIR" clean
+make -C "$ROOT_DIR" -j$(nproc)
+
+# 1. Definisci il path assoluto per il file condiviso dei risultati
+RAW_FILE="${SCRIPT_DIR}/csv_results/test_results.raw"
 
 if [[ ! -x "$RUN_SCRIPT" && ! -f "$RUN_SCRIPT" ]]; then
     echo "ERROR: Missing Slurm run script: $RUN_SCRIPT" >&2
@@ -36,6 +36,10 @@ else
     tests=("$@")
 fi
 
+# 2. Crea la cartella e svuota il file all'inizio del run globale
+mkdir -p "${SCRIPT_DIR}/csv_results"
+> "$RAW_FILE"
+
 echo "# Sequential run started"
 echo "# Tests: ${tests[*]}"
 echo "# Poll interval: ${POLL_INTERVAL}s"
@@ -50,7 +54,8 @@ for test_num in "${tests[@]}"; do
     echo "=================================================="
     echo "# Submitting test ${test_num}"
 
-    submit_output=$(sbatch --parsable --export=ALL,TEST_NUM="$test_num" "$RUN_SCRIPT")
+    # 3. Passa RAW_FILE al worker tramite le variabili d'ambiente esportate
+    submit_output=$(sbatch --parsable --export=ALL,TEST_NUM="$test_num",RAW_FILE="$RAW_FILE" "$RUN_SCRIPT")
     job_id="${submit_output%%;*}"
 
     if [[ -z "$job_id" ]]; then
@@ -66,17 +71,17 @@ for test_num in "${tests[@]}"; do
     done
 
     echo "# Job ${job_id} completed"
-
-    raw_file="${SCRIPT_DIR}/csv_results/test_${test_num}_results_${job_id}.raw"
-    if [[ ! -f "$raw_file" ]]; then
-        echo "# WARNING: Raw file not found for test ${test_num}: ${raw_file}" >&2
-        echo "# WARNING: Skipping parse for this test" >&2
-        continue
-    fi
-
-    echo "# Parsing ${raw_file##*/}"
-    python3 "$PARSER_SCRIPT" --raw-file "$raw_file"
 done
+
+# 4. Parsing effettuato una sola volta alla fine, sull'intero file aggregato
+echo
+echo "=================================================="
+if [[ ! -f "$RAW_FILE" ]]; then
+    echo "# WARNING: Raw file not found: ${RAW_FILE}" >&2
+else
+    echo "# Parsing ${RAW_FILE##*/}"
+    #python3 "$PARSER_SCRIPT" --raw-file "$RAW_FILE"
+fi
 
 echo
 echo "# Sequential run finished"

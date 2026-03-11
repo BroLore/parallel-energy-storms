@@ -28,7 +28,7 @@ def genera_test_particles(nome_file, num_particelle, max_posizione, max_energia,
     """
     
     # Create destination folder for this generated test if needed.
-    directory = os.path.join(BASE_DIR, 'custom_test_files', f'test_{i+1}')
+    directory = os.path.join(BASE_DIR, 'custom_test_files', f'test_{i+1}_l{layer_size}_p{num_particelle}')
     os.makedirs(directory, exist_ok=True)
     percorso = os.path.join(directory, nome_file)
     
@@ -67,7 +67,7 @@ if __name__ == "__main__":
         for j in range(10):
             for k in range(4):
                 n_part_wave = int(n_part_test / 4)
-                genera_test_particles(f"test_l{layer_size}_p{n_part_wave}_v{k}", n_part_wave, layer_size, max_energy, k, (i*10)+j)
+                genera_test_particles(f"test_l{layer_size}_p{n_part_wave}_v{k}", n_part_test, layer_size, max_energy, k, (i*10)+j)
             n_part_test *= 2    
 
         # Increase layer size for next outer group.
