@@ -49,9 +49,8 @@ export OMP_PROC_BIND=close
 #export OMP_DISPLAY_ENV=true         # Useful for debugging in output logs
 
 # --- Execution ---
-echo "Starting Simulation via Makefile..."
+echo "Starting Simulation"
 cd "${TEST_DIR}"
-pwd
 
 for test in $(seq 1 10); do
     for i in $(seq 1 $NUM_ITERATIONS); do

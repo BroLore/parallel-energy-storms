@@ -128,3 +128,7 @@ fabric.properties
 /sbatch_results
 /mpi-testing/sbatch_results
 /mpi-testing/reports_results
+/test_files/custom_fibonacci_tests
+/test_files/custom_tests
+/test_files/fibonacci_tests
+/mpi-testing/plots
