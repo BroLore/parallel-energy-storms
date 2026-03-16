@@ -26,7 +26,9 @@ ROOT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 test_num=$1
 test_dir=$2
 raw_file=$3 # Riceve il path assoluto dal coordinatore
-NUM_ITERATIONS=2
+block_size=$4 # Riceve il block size dal coordinatore
+
+NUM_ITERATIONS=5 # Puoi anche passarlo come argomento se vuoi renderlo dinamico
 
 # 3. Estrai LAYER_SIZE e NUM_PARTICLES in modo sicuro
 if [[ "$test_dir" =~ l([0-9]+)_p([0-9]+) ]]; then
@@ -49,6 +51,7 @@ run_formatted_test() {
     local n_parts=$2
     local t_dir=$3
     local num_iterations=$4
+    local block_size=$5
     if ! [[ "$test_num" =~ ^([1-9]|[1-9][0-9]|100)$ ]]; then
         echo "Unsupported TEST_NUM=$test_num. Supported values: 1..100" >&2
         exit 1
@@ -67,13 +70,13 @@ run_formatted_test() {
         exit 1
     fi
     
-    srun -N 1 -n 1 "${ROOT_DIR}/energy_storms_cuda" "$l_size" "128" "$NUM_ITERATIONS" "${files[@]}"
+    srun -N 1 -n 1 "${ROOT_DIR}/energy_storms_cuda" "$l_size" "$block_size" "$NUM_ITERATIONS" "${files[@]}"
 }
 
 # 4. Esegui e cattura l'output
 # Spegniamo momentaneamente "set -e" così se srun va in errore possiamo catturarlo
 set +e 
-OUTPUT=$(run_formatted_test "$LAYER_SIZE" "$NUM_PARTICLES" "$test_dir" "$NUM_ITERATIONS" 2>&1)
+OUTPUT=$(run_formatted_test "$LAYER_SIZE" "$NUM_PARTICLES" "$test_dir" "$NUM_ITERATIONS" "$block_size" 2>&1)
 EXIT_CODE=$?
 set -e # Riaccendiamo il controllo errori
 
@@ -82,15 +85,14 @@ echo "$OUTPUT" # Stampalo nei log di Slurm (i file .out) per debug
 # Se srun ha fallito, lo scriviamo nel file e usciamo
 if [ $EXIT_CODE -ne 0 ]; then
     echo "ERROR: Il comando srun è fallito per il test $test_num. Controlla i file .out" >&2
-    echo "H $LAYER_SIZE $NUM_PARTICLES" >> "$raw_file"
+    echo "H $test_num $LAYER_SIZE $NUM_PARTICLES $block_size" >> "$raw_file"
     echo "ERROR: RUN FAILED" >> "$raw_file"
     exit 1
 fi
-
 # 5. Scrivi i risultati sul file raw condiviso (solo in caso di successo)
 OUTPUT_PULITO=$(echo "$OUTPUT" | tr '"' "'")
 
-# Header del test (H <layer_size> <num_particles>)
-echo "H $LAYER_SIZE $NUM_PARTICLES" >> "$raw_file"
+# Header del test (H <test_num> <layer_size> <num_particles> <block_size>)
+echo "H $test_num $LAYER_SIZE $NUM_PARTICLES $block_size" >> "$raw_file"
 # Risultato formattato
 echo "$OUTPUT_PULITO" >> "$raw_file"

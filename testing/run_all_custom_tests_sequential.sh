@@ -35,7 +35,6 @@ mkdir -p "${SCRIPT_DIR}/csv_results"
 echo "# Sequential run started"
 echo "# Tests: ${tests[*]}"
 echo "# Poll interval: ${POLL_INTERVAL}s"
-
 for test_num in "${tests[@]}"; do
     if ! [[ "$test_num" =~ ^([1-9]|[1-9][0-9]|100)$ ]]; then
         echo "ERROR: Invalid test number '$test_num'. Supported values: 1..100" >&2
@@ -59,27 +58,29 @@ for test_num in "${tests[@]}"; do
     echo "# Submitting test ${test_num}"
     
     # Passiamo il file (che ora è un path assoluto) al worker
-    submit_output=$(sbatch --parsable --export=ALL "$RUN_SCRIPT" "$test_num" "$test_dir" "$RAW_FILE" )
-    job_id="${submit_output%%;*}"
+    for block_size in 64 128 256 512 1024; do 
+        submit_output=$(sbatch --parsable --export=ALL "$RUN_SCRIPT" "$test_num" "$test_dir" "$RAW_FILE" "$block_size")
+        job_id="${submit_output%%;*}"
 
-    if [[ -z "$job_id" ]]; then
-        echo "ERROR: Could not parse job id from sbatch output: '$submit_output'" >&2
-        exit 1
-    fi
 
-    echo "# Submitted job id: ${job_id}"
-    echo "# Waiting for job ${job_id} to leave queue..."
+        if [[ -z "$job_id" ]]; then
+            echo "ERROR: Could not parse job id from sbatch output: '$submit_output'" >&2
+            exit 1
+        fi
 
-    while squeue -h -j "$job_id" | grep -q .; do
-        sleep "$POLL_INTERVAL"
-    done
+        echo "# Submitted job id: ${job_id}"
+        echo "# Waiting for job ${job_id} to leave queue..."
 
-    echo "# Job ${job_id} completed"
-    
+        while squeue -h -j "$job_id" | grep -q .; do
+            sleep "$POLL_INTERVAL"
+        done
+        
+        echo "# Job ${job_id} completed"
+    done    
     # (OPZIONALE) Se il tuo python script processa l'intero file, potrebbe
     # aver senso spostare queste due righe FUORI dal ciclo for, alla fine.
-    echo "# Parsing ${RAW_FILE##*/}"
-    #python3 "$PARSER_SCRIPT" --raw-file "$RAW_FILE"
+    # echo "# Parsing ${RAW_FILE##*/}"
+    # python3 "$PARSER_SCRIPT" --raw-file "$RAW_FILE"
 done
 
 echo
