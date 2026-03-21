@@ -63,3 +63,14 @@ run_mpi_omp_test_9:
 
 run_mpi_omp_test_10:
 		mpirun $(MPIRUN_FLAGS) ../energy_storms_mpi_omp 17 ../test_files/test_09_a16-17_p3_w1
+
+# PROFILING OPENMP/MPI VERSION (SCOREP & SCALASCA)
+
+run_profile_mpi_omp_test_2:
+	scalasca -analyze mpirun "--map-by ppr:1:numa:pe=4" "--bind-to core" ../scorep_mpi_omp 20000 ../test_files/test_02_a30k_p20k_w1 ../test_files/test_02_a30k_p20k_w2 ../test_files/test_02_a30k_p20k_w3 ../test_files/test_02_a30k_p20k_w4 ../test_files/test_02_a30k_p20k_w5 ../test_files/test_02_a30k_p20k_w6
+
+run_profile_mpi_omp_test_7:
+	scalasca -analyze mpirun "--map-by ppr:1:numa:pe=4" "--bind-to core" ../energy_storms_mpi_omp_optimised 20000 ../test_files/test_02_a30k_p20k_w1 ../test_files/test_02_a30k_p20k_w2 ../test_files/test_02_a30k_p20k_w3 ../test_files/test_02_a30k_p20k_w4 ../test_files/test_02_a30k_p20k_w5 ../test_files/test_02_a30k_p20k_w6	
+
+run_profile_mpi_omp_test_8:
+	scalasca -analyze mpirun "--map-by ppr:1:numa:pe=4" "--bind-to core" ../energy_storms_mpi_omp_optimised 100000000 ../test_files/test_08_a100M_p1_w1 ../test_files/test_08_a100M_p1_w2 ../test_files/test_08_a100M_p1_w3

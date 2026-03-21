@@ -28,7 +28,7 @@ FLAGS=-O3
 LIBS=-lm
 
 # Targets to build
-OBJS=energy_storms_seq energy_storms_mpi_omp energy_storms_cuda energy_storms_core.o energy_storms_mpi_omp_core.o energy_storms_cuda_core.o
+OBJS=energy_storms_seq energy_storms_mpi_omp energy_storms_cuda energy_storms_core.o energy_storms_mpi_omp_core.o energy_storms_cuda_core.o energy_storms_seq_optimised energy_storms_core_optimised.o
 
 all: $(OBJS)
 
@@ -72,6 +72,19 @@ clean:
 # Compile in debug mode
 debug:
 		make DEBUG=-DDEBUG
+
+# --- TESTING RULES ---
+
+energy_storms_core_optimised.o: energy_storms_core_optimised.c energy_storms.h
+		$(CC) $(DEBUG) $(SEQ_EXTRA_CFLAGS) -c $< $(LIBS) -o $@
+
+energy_storms_seq_optimised: energy_storms_seq_optimised.c energy_storms.h energy_storms_core_optimised.o
+		$(CC) $(DEBUG) $(SEQ_EXTRA_CFLAGS) $< energy_storms_core_optimised.o $(LIBS) -o $@
+
+scorep_mpi_omp: energy_storms_mpi_omp.c energy_storms.h energy_storms_mpi_omp_core.o
+	scorep mpicc -O3 -g -fopenmp $< energy_storms_mpi_omp_core.o $(LIBS) $(MPI_OMP_EXTRA_LIBS) -L$(HOME)/isolated_libs -o $@
+
+# --- RUNNING RULES ---
 
 run_seq:
 		./energy_storms_seq 20000 test_files/test_02_a30k_p20k_w1 test_files/test_02_a30k_p20k_w2 test_files/test_02_a30k_p20k_w3 test_files/test_02_a30k_p20k_w4 test_files/test_02_a30k_p20k_w5 test_files/test_02_a30k_p20k_w6

@@ -132,3 +132,4 @@ fabric.properties
 /test_files/custom_tests
 /test_files/fibonacci_tests
 /mpi-testing/plots
+/mpi-testing/scorep_scorep_mpi_omp_32x4_sum
