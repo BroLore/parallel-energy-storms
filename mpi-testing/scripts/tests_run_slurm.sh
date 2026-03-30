@@ -3,10 +3,9 @@
 # Specific Configuration for 4 Node cluster with AMD EPYC (Naples)
 
 #SBATCH --job-name=mpi_waves
-#SBATCH --nodes=4                   # 4 Compute Nodes
+#SBATCH --nodes=1                   # 4 Compute Nodes
 #SBATCH --ntasks-per-node=8         # 8 MPI Ranks per node (1 per NUMA node)
 #SBATCH --cpus-per-task=4           # 4 Cores per Rank (for OpenMP)            
-#SBATCH --exclusive                 # Ensure no other jobs interfere with memory bandwidth
 
 # --- Job Settings ---
 #SBATCH --qos=students_limit
@@ -18,7 +17,7 @@
 
 # --- Environment Setup ---
 source /home/guest/init-hpc.sh
-NUM_ITERATIONS=20
+NUM_ITERATIONS=10
 
 # --- Directory & Files Setup ---
 TEST_DIR="${SLURM_SUBMIT_DIR}"
