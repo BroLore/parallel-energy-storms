@@ -62,15 +62,13 @@ run_mpi_omp_test_9:
 		mpirun $(MPIRUN_FLAGS) ../energy_storms_mpi_omp 16 ../test_files/test_09_a16-17_p3_w1
 
 run_mpi_omp_test_10:
-		mpirun $(MPIRUN_FLAGS) ../energy_storms_mpi_omp 17 ../test_files/test_09_a16-17_p3_w1
+		mpirun  ../energy_storms_mpi_omp 17 ../test_files/test_09_a16-17_p3_w1
 
-# PROFILING OPENMP/MPI VERSION (SCOREP & SCALASCA)
+# Profile Targets
 
-run_profile_mpi_omp_test_2:
-	scalasca -analyze mpirun "--map-by ppr:1:numa:pe=4" "--bind-to core" ../scorep_mpi_omp 20000 ../test_files/test_02_a30k_p20k_w1 ../test_files/test_02_a30k_p20k_w2 ../test_files/test_02_a30k_p20k_w3 ../test_files/test_02_a30k_p20k_w4 ../test_files/test_02_a30k_p20k_w5 ../test_files/test_02_a30k_p20k_w6
+run_perf_profile_test_2:
+		mpirun $(MPIRUN_FLAGS) perf stat -e cache-references,cache-misses ../energy_storms_mpi_omp 20000 ../test_files/test_02_a30k_p20k_w1 ../test_files/test_02_a30k_p20k_w2 ../test_files/test_02_a30k_p20k_w3 ../test_files/test_02_a30k_p20k_w4 ../test_files/test_02_a30k_p20k_w5 ../test_files/test_02_a30k_p20k_w6
 
-run_profile_mpi_omp_test_7:
-	scalasca -analyze mpirun "--map-by ppr:1:numa:pe=4" "--bind-to core" ../energy_storms_mpi_omp_optimised 20000 ../test_files/test_02_a30k_p20k_w1 ../test_files/test_02_a30k_p20k_w2 ../test_files/test_02_a30k_p20k_w3 ../test_files/test_02_a30k_p20k_w4 ../test_files/test_02_a30k_p20k_w5 ../test_files/test_02_a30k_p20k_w6	
-
-run_profile_mpi_omp_test_8:
-	scalasca -analyze mpirun "--map-by ppr:1:numa:pe=4" "--bind-to core" ../energy_storms_mpi_omp_optimised 100000000 ../test_files/test_08_a100M_p1_w1 ../test_files/test_08_a100M_p1_w2 ../test_files/test_08_a100M_p1_w3
+run_perf_profile_test_heavy:
+		mpirun $(MPIRUN_FLAGS) perf stat -e cache-references,cache-misses ../energy_storms_mpi_omp 1048576 ../test_files/custom_tests/test_100_l1048576_p1048576/*
+		

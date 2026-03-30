@@ -73,8 +73,6 @@ clean:
 debug:
 		make DEBUG=-DDEBUG
 
-# --- TESTING RULES ---
-
 # --- RUNNING RULES ---
 
 run_seq:

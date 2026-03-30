@@ -43,6 +43,5 @@ plot-fibonacci-tests:
 	$(PYTHON) scripts/custom_tests_plots.py csv_results/fibonacci_tests_output.csv plots/fibonacci_tests
 
 # --- Profiling targets
-
-profile-mpi-omp-test:
-	sbatch scripts/profile_mpi_omp_slurm.sh 2
+perf-profile-mpi-omp: # For Cache Analysis
+	sbatch scripts/perf_profile_mpi_omp_slurm.sh
