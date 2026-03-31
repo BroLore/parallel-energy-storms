@@ -125,15 +125,19 @@ void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *po
         // Colone Chunk: copy values to the ancillary array
         memcpy(layer_chunk_copy, layer_chunk, chunk_size * sizeof(float)); 
     
-        float prev_val = 0.0f, next_val = 0.0f;
-        MPI_Request requests[4];
-        for (size_t i = 0; i < 4; i++) requests[i] = MPI_REQUEST_NULL;
-        
         // Exchange boundary values with neighboring processes
-        if (my_rank != 0)          MPI_Irecv(&prev_val,              1, MPI_FLOAT, my_rank-1, 0, MPI_COMM_WORLD, &requests[1]);
-        if (my_rank != comm_sz-1)  MPI_Irecv(&next_val,              1, MPI_FLOAT, my_rank+1, 0, MPI_COMM_WORLD, &requests[3]);
-        if (my_rank != 0)          MPI_Isend(&layer_chunk[0],        1, MPI_FLOAT, my_rank-1, 0, MPI_COMM_WORLD, &requests[0]);
-        if (my_rank != comm_sz-1)  MPI_Isend(&layer_chunk[last_pos], 1, MPI_FLOAT, my_rank+1, 0, MPI_COMM_WORLD, &requests[2]);
+        float prev_val = 0.0f, next_val = 0.0f;
+        if (my_rank != 0) {
+            MPI_Sendrecv(&layer_chunk[0], 1, MPI_FLOAT, my_rank-1, 0,
+                         &prev_val,       1, MPI_FLOAT, my_rank-1, 0,
+                         MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+        }
+
+        if (my_rank != comm_sz-1) {
+            MPI_Sendrecv(&layer_chunk[last_pos], 1, MPI_FLOAT, my_rank+1, 0,
+                         &next_val,              1, MPI_FLOAT, my_rank+1, 0,
+                         MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+        }
 
         // --- Stencil computation
         # pragma omp parallel for simd schedule(static)
@@ -141,8 +145,7 @@ void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *po
             layer_chunk[k] = ( layer_chunk_copy[k-1] + layer_chunk_copy[k] + layer_chunk_copy[k+1] ) / 3;
         }
 
-        MPI_Waitall ( 4, requests, MPI_STATUSES_IGNORE );
-
+        // Edge cases (only if not first or last chunk)
         if (my_rank != 0)         layer_chunk[0] = (prev_val + layer_chunk_copy[0] + layer_chunk_copy[1]) / 3.0f;
         if (my_rank != comm_sz-1) layer_chunk[last_pos] = (layer_chunk_copy[last_pos-1] + layer_chunk_copy[last_pos] + next_val) / 3.0f;
 
