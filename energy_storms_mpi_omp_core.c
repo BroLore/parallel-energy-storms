@@ -22,28 +22,30 @@ typedef struct {
     int position;
 } Particles;
 
+static inline void compute_chunk_bounds(int layer_size, int num_of_procs, int proc_id, int *global_start, int *global_end, int *chunk_size) {
+    const int base_chunk_size = layer_size / num_of_procs;
+    const int remainder = layer_size % num_of_procs;
+
+    if (proc_id < remainder) {
+        *global_start = proc_id * (base_chunk_size + 1);
+        *global_end = *global_start + base_chunk_size + 1;
+    } else {
+        *global_start = remainder * (base_chunk_size + 1) + (proc_id - remainder) * base_chunk_size;
+        *global_end = *global_start + base_chunk_size;
+    }
+
+    *chunk_size = *global_end - *global_start;
+}
+
 void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *positions, int my_rank, int comm_sz) {
     float layer_threshold = THRESHOLD / layer_size;
- 
-    // - CHUNK CALCULATIONS
+    
+    // - LAYER CHUNK CALCULATIONS (MPI)
     int chunk_size; 
-    int global_start;   // Starting position of the chunk in the global layer
-    int global_end;     // Ending position of the chunk in the global layer
+    int global_start;         // Starting position of the chunk in the global layer
+    int global_end;           // Ending position of the chunk in the global layer
+    compute_chunk_bounds(layer_size, comm_sz, my_rank, &global_start, &global_end, &chunk_size);
 
-    const int base_chunk_size = layer_size/comm_sz;
-    const int remainder = layer_size % comm_sz;
-    
-    if (my_rank < remainder) {
-        global_start = my_rank * (base_chunk_size + 1);
-        global_end   = global_start + base_chunk_size + 1;
-        chunk_size   = global_end - global_start;
-    }
-    else {
-        global_start = remainder * (base_chunk_size + 1) + (my_rank - remainder) * base_chunk_size;
-        global_end   = global_start + base_chunk_size;
-        chunk_size   = global_end - global_start;
-    }
-    
     // - LAYER CHUNK ALLOCATION
     float *layer_chunk, *layer_chunk_copy;
     posix_memalign((void**)&layer_chunk,      64, chunk_size * sizeof(float));
@@ -58,7 +60,7 @@ void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *po
     Particles *particles_array;
     posix_memalign((void**)&particles_array, 64, max_storm_size * sizeof(Particles));
 
-    // - SQRT TABLE ALLOCATION AND INITIALIZATION
+    // - SQRT TABLE INITIALIZATION
     int table_size = layer_size * 2; 
     float *sqrt_table;
     posix_memalign((void**)&sqrt_table, 64, table_size * sizeof(float));
@@ -79,25 +81,11 @@ void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *po
                 
         #pragma omp parallel
         {
-            // - CHUNK CHUNK CALCULATIONS
-            int sub_chunk_size; 
+            // - CHUNK CHUNK CALCULATIONS (OMP)
+            int sub_chunk_size;
             int sub_global_start;   // Starting position of the sub-chunk in the chunk
             int sub_global_end;     // Ending position of the sub-chunk in the chunk 
-
-            const int my_tid = omp_get_thread_num();
-            const int sub_base_chunk_size = chunk_size/omp_get_num_threads();
-            const int sub_remainder = chunk_size % omp_get_num_threads();
-            
-            if (my_tid < sub_remainder) {
-                sub_global_start = my_tid * (sub_base_chunk_size + 1);
-                sub_global_end   = sub_global_start + sub_base_chunk_size + 1;
-                sub_chunk_size   = sub_global_end - sub_global_start;
-            }
-            else {
-                sub_global_start = sub_remainder * (sub_base_chunk_size + 1) + (my_tid - sub_remainder) * sub_base_chunk_size;
-                sub_global_end   = sub_global_start + sub_base_chunk_size;
-                sub_chunk_size   = sub_global_end - sub_global_start;
-            }
+            compute_chunk_bounds(chunk_size, omp_get_num_threads(), omp_get_thread_num(), &sub_global_start, &sub_global_end, &sub_chunk_size);
 
             // --- STORM PROCESSING ---
             for(int j=0; j < storms[i].size; j++) {
@@ -196,7 +184,8 @@ void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *po
         maximum[i] = global.max;
         positions[i] = global.pos;
     }
-    
+ 
+    // - FREE ALLOCATED MEMORY
     free(layer_chunk);
     free(layer_chunk_copy);
     free(particles_array);
