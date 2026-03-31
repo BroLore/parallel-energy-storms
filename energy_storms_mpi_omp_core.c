@@ -66,6 +66,7 @@ void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *po
     posix_memalign((void**)&sqrt_table, 64, table_size * sizeof(float));
     
     sqrt_table[0] = 0.0f;
+    #pragma omp parallel for simd schedule(static)
     for (int d = 1; d < table_size; d++) {
         sqrt_table[d] = sqrtf((float)d);
     }
@@ -73,6 +74,7 @@ void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *po
     // - COMPUTE LOCAL IMPACTS
     for( int i=0; i<num_storms; i++ ) {
         
+        #pragma omp parallel for simd schedule(static)
         for (int j=0; j < storms[i].size; j++) {
             // Precompute energy and position for each particle of the storm to improve cache locality and avoid redundant calculations in the update function
             particles_array[j].energy = ((float)storms[i].posval[j*2+1] * 1000.0f / layer_size);
@@ -98,7 +100,7 @@ void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *po
                 if (local_k_impact < sub_global_start) local_k_impact = sub_global_start;
                 if (local_k_impact > sub_global_end)   local_k_impact = sub_global_end;
 
-                #pragma omp simd 
+                #pragma omp simd
                 for(int k = sub_global_start; k < local_k_impact; k++) {
                     int distance = (pos - k - global_start) + 1; 
                     float energy_k = energy / sqrt_table[distance];
@@ -134,6 +136,7 @@ void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *po
         if (my_rank != comm_sz-1)  MPI_Isend(&layer_chunk[last_pos], 1, MPI_FLOAT, my_rank+1, 0, MPI_COMM_WORLD, &requests[2]);
 
         // --- Stencil computation
+        # pragma omp parallel for simd schedule(static)
         for( int k=1; k < last_pos; k++ ) {
             layer_chunk[k] = ( layer_chunk_copy[k-1] + layer_chunk_copy[k] + layer_chunk_copy[k+1] ) / 3;
         }
@@ -155,7 +158,6 @@ void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *po
         }
 
         // Check middle positions
-        //# pragma omp parallel for private(k) reduction(max : local.max)
         for ( int k=1; k < last_pos; k++ ) {
             if ( layer_chunk[k] > layer_chunk[k-1] && layer_chunk[k] > layer_chunk[k+1] ) { //note: this condition emproves performance since it avoids unnecessary comparisons and takes advatage of lacality (cache)
                 if ( layer_chunk[k] > local.max ) {
