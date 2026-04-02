@@ -45,3 +45,6 @@ plot-fibonacci-tests:
 # --- Profiling targets
 perf-profile-mpi-omp: # For Cache Analysis
 	sbatch scripts/perf_profile_mpi_omp_slurm.sh
+
+perf-profile-seq: # For Cache Analysis
+	sbatch scripts/perf_profile_seq_slurm.sh

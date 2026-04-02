@@ -22,7 +22,7 @@ MPI_OMP_EXTRA_CFLAGS =  -O3 -march=znver1 -mtune=znver1 \
 					    -fno-trapping-math -fno-math-errno -ffinite-math-only \
 						-fopt-info-vec-optimized 
 
-SEQ_EXTRA_CFLAGS = -O3 -march=znver1 -mtune=znver1
+SEQ_EXTRA_CFLAGS = -g -O2
 #MPI_OMP_EXTRA_LIBS   =
 
 # Flags for CUDA code

@@ -71,4 +71,6 @@ run_perf_profile_test_2:
 
 run_perf_profile_test_heavy:
 		mpirun $(MPIRUN_FLAGS) perf stat -e cache-references,cache-misses ../energy_storms_mpi_omp 1048576 ../test_files/custom_tests/test_100_l1048576_p1048576/*
-		
+
+run_seq_perf_profile_test:
+	perf stat -e cache-references,cache-misses ../energy_storms_seq 20000 ../test_files/test_02_a30k_p20k_w1 ../test_files/test_02_a30k_p20k_w2 ../test_files/test_02_a30k_p20k_w3 ../test_files/test_02_a30k_p20k_w4 ../test_files/test_02_a30k_p20k_w5 ../test_files/test_02_a30k_p20k_w6
