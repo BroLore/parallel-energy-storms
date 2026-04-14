@@ -119,3 +119,16 @@ fabric.properties
 
 # End of https://www.toptal.com/developers/gitignore/api/clion
 .DS_Store
+/slurm_cuda
+/testing/slurm_cuda
+/testing/csv_results
+/testing/custom_test_files
+/mpi-testing/csv_results
+/mpi-testing/plots/custom_tests
+/mpi-testing/plots/fibonacci_tests
+/mpi-testing/reports_results
+/mpi-testing/sbatch_results
+/myenv/bin
+/myenv
+/test_files/custom_fibonacci_tests
+/test_files/custom_tests

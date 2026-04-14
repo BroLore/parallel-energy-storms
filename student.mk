@@ -26,5 +26,6 @@ MPI_OMP_EXTRA_CFLAGS = -O3 -march=znver1 -mtune=znver1
 #MPI_OMP_EXTRA_LIBS   =
 
 # Flags for CUDA code
+# Uncomment and add extra flags if you need them
 CUDA_EXTRA_CFLAGS = -O3
 #CUDA_EXTRA_LIBS =
