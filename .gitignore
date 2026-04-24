@@ -122,3 +122,5 @@ fabric.properties
 /testing/slurm_cuda
 #/testing/csv_results
 /testing/custom_test_files
+/myenv
+/myenv
