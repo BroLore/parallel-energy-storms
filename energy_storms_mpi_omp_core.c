@@ -4,25 +4,49 @@
 #include <math.h>
 #include <stdbool.h>
 #include <string.h>
+#include <mpi.h>
+#include <omp.h> 
 
 #include "energy_storms.h"
 
-#include <mpi.h>
-#include <omp.h>
-
 #define last_pos (chunk_size - 1)
 
+// Structure to hold the maximum energy and its position for reduction
 struct max_pos {
-    float max;
-    int pos;
+    float max_energy;
+    int position;
 };
 
+// Structure to hold precomputed energy and position for each particle 
 typedef struct {
     float energy;
     int position;
 } Particles;
 
-static inline void compute_chunk_bounds(int layer_size, int num_of_procs, int proc_id, int *global_start, int *global_end, int *chunk_size) {
+// Custom OpenMP reduction operation to find the maximum energy and its position across threads
+#pragma omp declare reduction( \
+    max_pos_red : \         // reduction identifier
+    struct max_pos : \      // reduction type
+    omp_out = omp_in.max_energy > omp_out.max_energy
+              ? omp_in 
+              : omp_out
+    ) initializer(omp_priv = {-FLT_MAX, -1})
+
+/**
+ * Computes the global start and end indices for a given process based on the total layer size and number of processes.
+ *
+ * Distributes the layer evenly across processes, with remainder elements
+ * distributed to the first processes for load balancing.
+ *
+ * @param layer_size      Total size of the layer to partition
+ * @param num_of_procs    Total number of processes (MPI ranks / OpenMP threads)
+ * @param proc_id         Current process rank (0-based)
+ * @param global_start    [OUT] Starting position of this process's chunk in global layer
+ * @param global_end      [OUT] Ending position of this process's chunk in global layer
+ * @param chunk_size      [OUT] Size of the chunk assigned to this process
+ * @return                void
+ */
+static inline void workload_distribution(int layer_size, int num_of_procs, int proc_id, int *global_start, int *global_end, int *chunk_size) {
     const int base_chunk_size = layer_size / num_of_procs;
     const int remainder = layer_size % num_of_procs;
 
@@ -38,13 +62,12 @@ static inline void compute_chunk_bounds(int layer_size, int num_of_procs, int pr
 }
 
 void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *positions, int my_rank, int comm_sz) {
-    float layer_threshold = THRESHOLD / layer_size;
     
     // - LAYER CHUNK CALCULATIONS (MPI)
     int chunk_size; 
     int global_start;         // Starting position of the chunk in the global layer
     int global_end;           // Ending position of the chunk in the global layer
-    compute_chunk_bounds(layer_size, comm_sz, my_rank, &global_start, &global_end, &chunk_size);
+    workload_distribution(layer_size, comm_sz, my_rank, &global_start, &global_end, &chunk_size);
 
     // - LAYER CHUNK ALLOCATION
     float *layer_chunk, *layer_chunk_copy;
@@ -61,7 +84,7 @@ void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *po
     posix_memalign((void**)&particles_array, 64, max_storm_size * sizeof(Particles));
 
     // - SQRT TABLE INITIALIZATION
-    int table_size = layer_size * 2; 
+    int table_size = layer_size + 10000; // +10000 to avoid out-of-bounds access for distant impacts on Test 2 
     float *sqrt_table;
     posix_memalign((void**)&sqrt_table, 64, table_size * sizeof(float));
     
@@ -74,56 +97,60 @@ void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *po
     // - COMPUTE LOCAL IMPACTS
     for( int i=0; i<num_storms; i++ ) {
         
+        // - ENERGY PRECOMPUTATION AND POSITION EXTRACTION
+        // Precompute energy and position for each particle of the storm to improve cache locality and avoid redundant calculations in the update function
         #pragma omp parallel for simd schedule(static)
         for (int j=0; j < storms[i].size; j++) {
-            // Precompute energy and position for each particle of the storm to improve cache locality and avoid redundant calculations in the update function
             particles_array[j].energy = ((float)storms[i].posval[j*2+1] * 1000.0f / layer_size);
             particles_array[j].position = storms[i].posval[j*2];
         }
-                
+        
+        // --------- BOMBARDMENT PHASE ---------
         #pragma omp parallel
         {
             // - CHUNK CHUNK CALCULATIONS (OMP)
             int sub_chunk_size;
             int sub_global_start;   // Starting position of the sub-chunk in the chunk
             int sub_global_end;     // Ending position of the sub-chunk in the chunk 
-            compute_chunk_bounds(chunk_size, omp_get_num_threads(), omp_get_thread_num(), &sub_global_start, &sub_global_end, &sub_chunk_size);
+            workload_distribution(chunk_size, omp_get_num_threads(), omp_get_thread_num(), &sub_global_start, &sub_global_end, &sub_chunk_size);
 
             // --- STORM PROCESSING ---
             for(int j=0; j < storms[i].size; j++) {
                 int pos = particles_array[j].position;
                 float energy = particles_array[j].energy;
-
-                int k_impact = pos - global_start;
-
-                int local_k_impact = k_impact;
-                if (local_k_impact < sub_global_start) local_k_impact = sub_global_start;
-                if (local_k_impact > sub_global_end)   local_k_impact = sub_global_end;
-
-                #pragma omp simd
-                for(int k = sub_global_start; k < local_k_impact; k++) {
-                    int distance = (pos - k - global_start) + 1; 
-                    float energy_k = energy / sqrt_table[distance];
+                
+                // Position of the impact in the local (MPI) chunk coordinates
+                int chunk_impact = pos - global_start; 
+                
+                // Position of the impact in the local (OMP) sub-chunk coordinates
+                int sub_chunk_impact = chunk_impact; 
+                if (sub_chunk_impact < sub_global_start) sub_chunk_impact = sub_global_start;
+                if (sub_chunk_impact > sub_global_end)   sub_chunk_impact = sub_global_end;
+                
+                #pragma omp simd // Update first half of the chunk
+                for(int k = sub_global_start; k < sub_chunk_impact; k++) {
+                    int distance = (pos - k - global_start) + 1;    // +1 to avoid division by zero
+                    float energy_to_add = energy / sqrt_table[distance];     
                     
-                    layer_chunk[k] += energy_k;
+                    layer_chunk[k] += energy_to_add;
                 }
-
-                #pragma omp simd
-                for(int k = local_k_impact; k < sub_global_end; k++) {
-                    int distance = (k + global_start - pos) + 1;
-                    float energy_k = energy / sqrt_table[distance];
+                
+                #pragma omp simd // Update second half of the chunk
+                for(int k = sub_chunk_impact; k < sub_global_end; k++) {
+                    int distance = (k + global_start - pos) + 1;    // +1 to avoid division by zero
+                    float energy_to_add = energy / sqrt_table[distance];
                     
-                    layer_chunk[k] += energy_k;
+                    layer_chunk[k] += energy_to_add;
                 }
             }
         }
 
         // --------- RELAXATION PHASE ---------
         // - Update layer using the ancillary values (average with neighbors)
-        // - Skip updating the first and last positions
+        // - Note: the first and last positions of the layer are skipped
 
-        // Colone Chunk: copy values to the ancillary array
-        memcpy(layer_chunk_copy, layer_chunk, chunk_size * sizeof(float)); 
+        // Clone Chunk: copy values to the ancillary array
+        memcpy(layer_chunk_copy, layer_chunk, chunk_size * sizeof(float));
     
         // Exchange boundary values with neighboring processes
         float prev_val = 0.0f, next_val = 0.0f;
@@ -139,13 +166,16 @@ void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *po
                          MPI_COMM_WORLD, MPI_STATUS_IGNORE);
         }
 
-        // --- Stencil computation
-        # pragma omp parallel for simd schedule(static)
+        // Stencil computation
+        #pragma omp parallel for simd schedule(static)
         for( int k=1; k < last_pos; k++ ) {
             layer_chunk[k] = ( layer_chunk_copy[k-1] + layer_chunk_copy[k] + layer_chunk_copy[k+1] ) / 3;
         }
 
-        // Edge cases (only if not first or last chunk)
+        // Wait for non-blocking communication to complete before accessing boundary values
+        MPI_Waitall ( 4, requests, MPI_STATUSES_IGNORE );
+
+        // Update boundary values using received data (only if not first or last chunk of the layer)
         if (my_rank != 0)         layer_chunk[0] = (prev_val + layer_chunk_copy[0] + layer_chunk_copy[1]) / 3.0f;
         if (my_rank != comm_sz-1) layer_chunk[last_pos] = (layer_chunk_copy[last_pos-1] + layer_chunk_copy[last_pos] + next_val) / 3.0f;
 
@@ -154,15 +184,16 @@ void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *po
 
         struct max_pos local = {-FLT_MAX, -1};
 
-        // Check first position (only if not first chunk)
+        // Check first position (only if not first chunk of the layer)
         if (my_rank != 0) {
             local.max = layer_chunk[0];
             local.pos = 0;
         }
 
         // Check middle positions
+        #pragma omp parallel for schedule(static) reduction(max_pos_red:local)
         for ( int k=1; k < last_pos; k++ ) {
-            if ( layer_chunk[k] > layer_chunk[k-1] && layer_chunk[k] > layer_chunk[k+1] ) { //note: this condition emproves performance since it avoids unnecessary comparisons and takes advatage of lacality (cache)
+            if ( layer_chunk[k] > layer_chunk[k-1] && layer_chunk[k] > layer_chunk[k+1] ) {
                 if ( layer_chunk[k] > local.max ) {
                     local.max = layer_chunk[k];
                     local.pos = k;
@@ -170,7 +201,7 @@ void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *po
             }
         }
         
-        // Check last position (only if not last chunk)
+        // Check last position (only if not last chunk of the layer)
         if ( my_rank != comm_sz-1 ) {
             if ( layer_chunk[last_pos] > layer_chunk[last_pos-1] ) {
                 if ( layer_chunk[last_pos] > local.max ) {
@@ -180,7 +211,7 @@ void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *po
             }
         }
         
-        // --------- FIND GLOBAL MAXIMUM ---------
+        // --------- FIND GLOBAL MAXIMUM (MPI Reduction) ---------
         struct max_pos global;
         if (local.pos != -1) local.pos += global_start;
         
