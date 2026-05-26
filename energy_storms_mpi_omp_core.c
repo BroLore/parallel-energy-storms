@@ -73,7 +73,12 @@ void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *po
     float *layer_chunk, *layer_chunk_copy;
     posix_memalign((void**)&layer_chunk,      64, chunk_size * sizeof(float));
     posix_memalign((void**)&layer_chunk_copy, 64, chunk_size * sizeof(float));
-    memset(layer_chunk, 0, chunk_size * sizeof(float));
+    
+    #pragma omp parallel for simd schedule(static) // Initialize layer chunks to zero (first touch policy)
+    for (int k = 0; k < chunk_size; k++) {
+        layer_chunk[k] = 0.0f;
+        layer_chunk_copy[k] = 0.0f;
+    }
 
     // - PARTICLES ALLOCATION
     int max_storm_size = 0;
