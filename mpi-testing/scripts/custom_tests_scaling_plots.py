@@ -325,6 +325,41 @@ if not max_cores_df.empty and not min_cores_df.empty:
     plt.savefig(os.path.join(OUTPUT_DIR, '05b_efficiency_heatmap.png'), dpi=300, bbox_inches='tight', pad_inches=0.05)
     plt.close()
 
+# Graph 5c+: Efficiency Heatmaps by Core Ratio (Base vs 1/2, 1/4, ...)
+EFFICIENCY_RATIO_DENOMS = [2, 4, 8, 16, 32, 64, 128]
+base_cores = min_cores_global
+base_cores_df = df[df['total_cores'] == base_cores].copy()
+if not base_cores_df.empty:
+    for denom in EFFICIENCY_RATIO_DENOMS:
+        target_cores = base_cores * denom
+        target_cores_df = df[df['total_cores'] == target_cores].copy()
+        if target_cores_df.empty:
+            continue
+
+        fig5c, ax5c = plt.subplots(1, 1, figsize=(9, 7))
+
+        merged_ratio_df = pd.merge(base_cores_df, target_cores_df, on=['layer_size', 'num_particles'], suffixes=('_base', '_target'))
+        merged_ratio_df['speedup'] = merged_ratio_df['time_base'] / merged_ratio_df['time_target']
+        merged_ratio_df['efficiency'] = merged_ratio_df['speedup'] / (target_cores / base_cores)
+        efficiency_ratio_pivot = merged_ratio_df.pivot_table(index='layer_size', columns='num_particles', values='efficiency', aggfunc='mean')
+
+        sns.heatmap(efficiency_ratio_pivot, cmap="magma", annot=True, fmt=".2f", annot_kws={"size": 9}, ax=ax5c, square=True)
+
+        cbar5c = ax5c.collections[0].colorbar
+        cbar5c.set_label(f'Efficiency (1 Core vs. {denom} Cores)', fontweight='bold', fontsize=12)
+
+        ax5c.set_title(f'Efficiency Heatmap: Layer Size vs. Particles (1 / {denom} cores)', fontsize=14, fontweight='bold', pad=15)
+        ax5c.set_xlabel('Number of Particles', fontsize=12, fontweight='bold')
+        ax5c.set_ylabel('Layer Size', fontsize=12, fontweight='bold')
+
+        ax5c.set_xticklabels([fmt_sz(int(float(x.get_text()))) for x in ax5c.get_xticklabels()])
+        ax5c.set_yticklabels([fmt_sz(int(float(y.get_text()))) for y in ax5c.get_yticklabels()])
+
+        ax5c.invert_yaxis()
+        plt.tight_layout()
+        plt.savefig(os.path.join(OUTPUT_DIR, f'05c_efficiency_heatmap_ratio_1_{denom}.png'), dpi=300, bbox_inches='tight', pad_inches=0.05)
+        plt.close()
+
 # Define NODE_CORES for Graph 6 and Graph 7
 NODE_CORES = 32
 node_cores_df = df[df['total_cores'] == NODE_CORES].copy()
