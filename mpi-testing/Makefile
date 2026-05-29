@@ -17,16 +17,13 @@ generate-tests:
 
 # --- Sequential test targets
 
-run-sequential-custom-tests:
-	sbatch scripts/sequential_run.sh custom_tests
-
-run-sequential-fibonacci-tests:
-	sbatch scripts/sequential_run.sh fibonacci_tests
+make run-seq-tests:
+	sbatch scripts/run_seq_default_tests.sh
 
 # --- Parallel test targets
 
-run-tests:
-	sbatch scripts/tests_run_slurm.sh
+run-parallel-default-tests:
+	sbatch scripts/default_tests_run_slurm.sh
 
 run-parallel-custom-tests:
 	sbatch scripts/custom_tests_run_slurm.sh custom_tests
@@ -36,11 +33,14 @@ run-parallel-fibonacci-tests:
 
 # --- Plotting targets
 
-plot-custom-tests:
-	$(PYTHON) scripts/custom_tests_plots.py csv_results/custom_tests_output.csv plots/custom_tests
+plot-heatmap-custom-tests:
+	$(PYTHON) scripts/custom_tests_heatmap_plots.py csv_results/custom_tests_output.csv plots/custom_tests
 
-plot-fibonacci-tests:
-	$(PYTHON) scripts/custom_tests_plots.py csv_results/fibonacci_tests_output.csv plots/fibonacci_tests
+plot-heatmap-fibonacci-tests:
+	$(PYTHON) scripts/custom_tests_heatmap_plots.py csv_results/fibonacci_tests_output.csv plots/fibonacci_tests
+
+plot-scaling-custom-tests:
+	$(PYTHON) scripts/custom_tests_scaling_plots.py csv_results/custom_tests_output.csv plots/custom_tests
 
 # --- Profiling targets
 perf-profile-mpi-omp: # For Cache Analysis

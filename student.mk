@@ -1,8 +1,8 @@
 # Specific Configuration for 4 Node cluster with AMD EPYC (Naples)
 
-export OMP_NUM_THREADS=4
-export OMP_PLACES=cores
-export OMP_PROC_BIND=close
+#export OMP_NUM_THREADS=4
+#export OMP_PLACES=cores
+#export OMP_PROC_BIND=close
 #export OMP_DISPLAY_ENV=true         # Useful for debugging in output logs
 
 # --- MPI Run Flags ---

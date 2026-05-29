@@ -1,11 +1,12 @@
 #!/bin/bash
 
-# Specific Configuration for 4 Node cluster with AMD EPYC (Naples)
+# Specific Configuration for 4 Node cluster with AMD EPYC 7301 (Naples)
 
 #SBATCH --job-name=mpi_waves
-#SBATCH --nodes=1                   # 4 Compute Nodes
+#SBATCH --nodes=4                   # 4 Compute Nodes
 #SBATCH --ntasks-per-node=8         # 8 MPI Ranks per node (1 per NUMA node)
 #SBATCH --cpus-per-task=4           # 4 Cores per Rank (for OpenMP)            
+#SBATCH --nodelist=node[145-146]
 
 # --- Job Settings ---
 #SBATCH --qos=students_limit
@@ -51,7 +52,7 @@ export OMP_PROC_BIND=close
 echo "Starting Simulation"
 cd "${TEST_DIR}"
 
-for test in 1 2 7 8; do
+for test in 2 7 8; do
     for i in $(seq 1 $NUM_ITERATIONS); do
         echo "TEST $test"
         make run_mpi_omp_test_$test

@@ -3,7 +3,7 @@
 # Specific Configuration for 4 Node cluster with AMD EPYC (Naples)
 
 #SBATCH --job-name=mpi_waves
-#SBATCH --nodes=4                   # 4 Compute Nodes (Always reserve max)
+#SBATCH --nodes=1                   # 4 Compute Nodes (Always reserve max)
 #SBATCH --ntasks-per-node=8         # 8 MPI Ranks per node (1 per NUMA node)
 #SBATCH --cpus-per-task=4           # 4 Cores per Rank (for OpenMP)            
 #SBATCH --exclusive                 # Ensure no other jobs interfere with memory bandwidth
@@ -127,7 +127,7 @@ while [ $((SECONDS - START_TIME)) -lt $MAX_RUNTIME_SEC ]; do
     fi
 
     # Increment the counter and loop back if necessary
-    CURRENT_TEST=$((CURRENT_TEST + 1))
+    CURRENT_TEST=$((CURRENT_TEST + 11))
     
     if [ $CURRENT_TEST -gt "$NUM_TESTS" ]; then
         echo "--> Reached test $NUM_TESTS. Looping back to test 1!"

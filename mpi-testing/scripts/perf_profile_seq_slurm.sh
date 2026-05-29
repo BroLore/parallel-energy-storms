@@ -1,6 +1,7 @@
 #!/bin/bash
 #SBATCH --job-name=perf_profile
 #SBATCH --nodes=1
+#SBATCH --exclusive
 
 # --- Job Settings ---
 #SBATCH --qos=students_limit
@@ -27,4 +28,4 @@ make
 echo "Starting Simulation"
 cd "${TEST_DIR}"
 
-make run_seq_perf_profile_test
+make run_seq_perf_profile_test_2
