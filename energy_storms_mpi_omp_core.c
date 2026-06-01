@@ -156,20 +156,15 @@ void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *po
 
         // Clone Chunk: copy values to the ancillary array
         memcpy(layer_chunk_copy, layer_chunk, chunk_size * sizeof(float));
+        
+        MPI_Request requests[4]; // Init MPI requests for non-blocking communication
+        for (size_t i = 0; i < 4; i++) requests[i] = MPI_REQUEST_NULL;
     
         // Exchange boundary values with neighboring processes
-        float prev_val = 0.0f, next_val = 0.0f;
-        if (my_rank != 0) {
-            MPI_Sendrecv(&layer_chunk[0], 1, MPI_FLOAT, my_rank-1, 0,
-                         &prev_val,       1, MPI_FLOAT, my_rank-1, 0,
-                         MPI_COMM_WORLD, MPI_STATUS_IGNORE);
-        }
-
-        if (my_rank != comm_sz-1) {
-            MPI_Sendrecv(&layer_chunk[last_pos], 1, MPI_FLOAT, my_rank+1, 0,
-                         &next_val,              1, MPI_FLOAT, my_rank+1, 0,
-                         MPI_COMM_WORLD, MPI_STATUS_IGNORE);
-        }
+        if (my_rank != 0)          MPI_Irecv(&prev_val,              1, MPI_FLOAT, my_rank-1, 0, MPI_COMM_WORLD, &requests[1]);
+        if (my_rank != comm_sz-1)  MPI_Irecv(&next_val,              1, MPI_FLOAT, my_rank+1, 0, MPI_COMM_WORLD, &requests[3]);
+        if (my_rank != 0)          MPI_Isend(&layer_chunk[0],        1, MPI_FLOAT, my_rank-1, 0, MPI_COMM_WORLD, &requests[0]);
+        if (my_rank != comm_sz-1)  MPI_Isend(&layer_chunk[last_pos], 1, MPI_FLOAT, my_rank+1, 0, MPI_COMM_WORLD, &requests[2]);
 
         // Stencil computation
         #pragma omp parallel for simd schedule(static)
