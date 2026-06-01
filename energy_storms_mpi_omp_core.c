@@ -132,7 +132,7 @@ void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *po
                 if (sub_chunk_impact < sub_global_start) sub_chunk_impact = sub_global_start;
                 if (sub_chunk_impact > sub_global_end)   sub_chunk_impact = sub_global_end;
                 
-                #pragma omp simd // Update first half of the chunk
+                #pragma omp simd // Update while lower than the impact position
                 for(int k = sub_global_start; k < sub_chunk_impact; k++) {
                     int distance = (pos - k - global_start) + 1;    // +1 to avoid division by zero
                     float energy_to_add = energy / sqrt_table[distance];     
@@ -140,7 +140,7 @@ void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *po
                     layer_chunk[k] += energy_to_add;
                 }
                 
-                #pragma omp simd // Update second half of the chunk
+                #pragma omp simd // Update while greater than the impact position
                 for(int k = sub_chunk_impact; k < sub_global_end; k++) {
                     int distance = (k + global_start - pos) + 1;    // +1 to avoid division by zero
                     float energy_to_add = energy / sqrt_table[distance];
@@ -156,9 +156,6 @@ void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *po
 
         // Clone Chunk: copy values to the ancillary array
         memcpy(layer_chunk_copy, layer_chunk, chunk_size * sizeof(float));
-        
-        MPI_Request requests[4]; // Init MPI requests for non-blocking communication
-        for (size_t i = 0; i < 4; i++) requests[i] = MPI_REQUEST_NULL;
     
         // Exchange boundary values with neighboring processes
         if (my_rank != 0)          MPI_Irecv(&prev_val,              1, MPI_FLOAT, my_rank-1, 0, MPI_COMM_WORLD, &requests[1]);
@@ -191,6 +188,8 @@ void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *po
         }
 
         // Check middle positions
+        // - Each thread finds the maximum in its sub-chunk
+        // - The reduction finds the maximum across threads
         #pragma omp parallel for schedule(static) reduction(max_pos_red:local)
         for ( int k=1; k < last_pos; k++ ) {
             if ( layer_chunk[k] > layer_chunk[k-1] && layer_chunk[k] > layer_chunk[k+1] ) {
