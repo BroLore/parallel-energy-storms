@@ -28,11 +28,11 @@ fi
 
 if [ "$TEST_TYPE" == "custom_tests" ]; then
     NUM_TESTS=100
-    TARGET_TEST_DIR="../../test_files/custom_tests"
+    TARGET_TEST_DIR="../test_files/custom_tests"
     SHARED_CSV="csv_results/custom_tests_output.csv"
 elif [ "$TEST_TYPE" == "fibonacci_tests" ]; then
     NUM_TESTS=169
-    TARGET_TEST_DIR="../../test_files/custom_fibonacci_tests"
+    TARGET_TEST_DIR="../test_files/custom_fibonacci_tests"
     SHARED_CSV="csv_results/fibonacci_tests_output.csv"
 else
     echo "Error: Invalid test type '$TEST_TYPE'. Use 'custom_tests' or 'fibonacci_tests'."

@@ -16,7 +16,7 @@ NUM_PARTICLES = 5
 LAYER_SIZE = 1_000_000
 MIN_ENERGY = 20
 MAX_ENERGY = 150
-OUTPUT_FILE = Path(__file__).with_name("../../test_files/t1_w1")
+OUTPUT_FILE = Path(__file__).resolve().parents[1] / "test_files" / "t1_w1"
 
 def validate_constants() -> None:
     """Validate generation constants before producing output."""

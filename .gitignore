@@ -130,5 +130,5 @@ fabric.properties
 /mpi-testing/sbatch_results
 /myenv/bin
 /myenv
-/test_files/custom_fibonacci_tests
-/test_files/custom_tests
+/testing/test_files/custom_fibonacci_tests
+/testing/test_files/custom_tests

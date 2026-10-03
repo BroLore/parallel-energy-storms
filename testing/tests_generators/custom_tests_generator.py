@@ -1,7 +1,7 @@
 """
 Custom test file generator for benchmark runs.
 
-This script creates 100 test folders under `../../test_files/test_files_custom`.
+This script creates 100 test folders under `../test_files/custom_tests`.
 Each folder contains 4 wave files with random `(position, energy)` pairs.
 """
 
@@ -44,7 +44,7 @@ def genera_test_particles(file_path, num_particelle, max_posizione, max_energia)
 
 def generate_custom_tests():
     # Initialize Directory
-    fib_dir = os.path.join(BASE_DIR, '..', '..', '..', 'test_files', 'custom_tests')
+    fib_dir = os.path.join(BASE_DIR, '..', 'test_files', 'custom_tests')
     os.makedirs(fib_dir, exist_ok=True)
 
     # Base generation parameters.
@@ -88,7 +88,7 @@ def generate_custom_tests():
 
 def generate_fibonacci_tests():
     # Initialize Directory
-    fib_dir = os.path.join(BASE_DIR, '..', '..', '..', 'test_files', 'custom_fibonacci_tests')
+    fib_dir = os.path.join(BASE_DIR, '..', 'test_files', 'custom_fibonacci_tests')
     os.makedirs(fib_dir, exist_ok=True)
 
     # Base generation parameters.

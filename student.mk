@@ -20,7 +20,7 @@ MPIRUN_FLAGS = --map-by ppr:1:numa:pe=4 --bind-to core #solo su leader board: --
 
 # -march=znver1: Tells GCC to generate code specifically for AMD EPYC (Naples).
 # -O3:           Maximum optimization.
-MPI_OMP_EXTRA_CFLAGS = -O3 -march=znver1 -mtune=znver1 
+MPI_OMP_EXTRA_CFLAGS = -O3 -march=znver1 -mtune=znver1
 
 #SEQ_EXTRA_CFLAGS     =
 #MPI_OMP_EXTRA_LIBS   =

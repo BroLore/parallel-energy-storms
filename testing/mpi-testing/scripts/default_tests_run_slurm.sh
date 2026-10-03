@@ -77,17 +77,17 @@ cd "${TEST_DIR}"
 
 for i in $(seq 1 $NUM_ITERATIONS); do
     echo "TEST 2"
-    mpirun -np $MPI_RANKS --map-by ppr:1:numa:pe=${OMP_TH} --bind-to core ${ROOT_DIR}/energy_storms_mpi_omp 20000 ${ROOT_DIR}/test_files/test_02_a30k_p20k_w1 ${ROOT_DIR}/test_files/test_02_a30k_p20k_w2 ${ROOT_DIR}/test_files/test_02_a30k_p20k_w3 ${ROOT_DIR}/test_files/test_02_a30k_p20k_w4 ${ROOT_DIR}/test_files/test_02_a30k_p20k_w5 ${ROOT_DIR}/test_files/test_02_a30k_p20k_w6
+    mpirun -np $MPI_RANKS --map-by ppr:1:numa:pe=${OMP_TH} --bind-to core ${ROOT_DIR}/energy_storms_mpi_omp 20000 ${ROOT_DIR}/testing/test_files/test_02_a30k_p20k_w1 ${ROOT_DIR}/testing/test_files/test_02_a30k_p20k_w2 ${ROOT_DIR}/testing/test_files/test_02_a30k_p20k_w3 ${ROOT_DIR}/testing/test_files/test_02_a30k_p20k_w4 ${ROOT_DIR}/testing/test_files/test_02_a30k_p20k_w5 ${ROOT_DIR}/testing/test_files/test_02_a30k_p20k_w6
 done
 
 for i in $(seq 1 $NUM_ITERATIONS); do
     echo "TEST 7"
-    mpirun -np $MPI_RANKS --map-by ppr:1:numa:pe=${OMP_TH} --bind-to core ${ROOT_DIR}/energy_storms_mpi_omp 1000000 ${ROOT_DIR}/test_files/test_07_a1M_p5k_w1 ${ROOT_DIR}/test_files/test_07_a1M_p5k_w2 ${ROOT_DIR}/test_files/test_07_a1M_p5k_w3 ${ROOT_DIR}/test_files/test_07_a1M_p5k_w4
+    mpirun -np $MPI_RANKS --map-by ppr:1:numa:pe=${OMP_TH} --bind-to core ${ROOT_DIR}/energy_storms_mpi_omp 1000000 ${ROOT_DIR}/testing/test_files/test_07_a1M_p5k_w1 ${ROOT_DIR}/testing/test_files/test_07_a1M_p5k_w2 ${ROOT_DIR}/testing/test_files/test_07_a1M_p5k_w3 ${ROOT_DIR}/testing/test_files/test_07_a1M_p5k_w4
 done
 
 for i in $(seq 1 $NUM_ITERATIONS); do
     echo "TEST 8"
-    mpirun -np $MPI_RANKS --map-by ppr:1:numa:pe=${OMP_TH} --bind-to core ${ROOT_DIR}/energy_storms_mpi_omp 100000000 ${ROOT_DIR}/test_files/test_08_a100M_p1_w1 ${ROOT_DIR}/test_files/test_08_a100M_p1_w2 ${ROOT_DIR}/test_files/test_08_a100M_p1_w3
+    mpirun -np $MPI_RANKS --map-by ppr:1:numa:pe=${OMP_TH} --bind-to core ${ROOT_DIR}/energy_storms_mpi_omp 100000000 ${ROOT_DIR}/testing/test_files/test_08_a100M_p1_w1 ${ROOT_DIR}/testing/test_files/test_08_a100M_p1_w2 ${ROOT_DIR}/testing/test_files/test_08_a100M_p1_w3
 done
 
 # --- Post-Processing (CSV Generation) ---

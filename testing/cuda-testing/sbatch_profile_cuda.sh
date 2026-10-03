@@ -14,7 +14,7 @@
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 BIN="${ROOT_DIR}/energy_storms_cuda"
-TF="${ROOT_DIR}/test_files"
+TF="${ROOT_DIR}/testing/test_files"
 
 # --- Environment Setup ---
 mkdir -p "${SCRIPT_DIR}/slurm_cuda"

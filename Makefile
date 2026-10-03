@@ -58,7 +58,7 @@ energy_storms_mpi_omp_core.o: energy_storms_mpi_omp_core.c energy_storms.h
 
 energy_storms_mpi_omp: energy_storms_mpi_omp.c energy_storms.h energy_storms_mpi_omp_core.o
 		$(MPICC) $(DEBUG) $(OMPFLAG) $(MPI_OMP_EXTRA_CFLAGS) $< energy_storms_mpi_omp_core.o $(LIBS) $(MPI_OMP_EXTRA_LIBS) -o $@
-	
+
 energy_storms_cuda_core.o: energy_storms_cuda_core.cu energy_storms.h
 		$(CUDACC) $(DEBUG) $(CUDA_EXTRA_CFLAGS) -c $< $(LIBS) $(CUDA_EXTRA_LIBS) -o $@
 
@@ -74,43 +74,43 @@ debug:
 		make DEBUG=-DDEBUG
 
 run_seq:
-		./energy_storms_seq 20000 test_files/test_02_a30k_p20k_w1 test_files/test_02_a30k_p20k_w2 test_files/test_02_a30k_p20k_w3 test_files/test_02_a30k_p20k_w4 test_files/test_02_a30k_p20k_w5 test_files/test_02_a30k_p20k_w6
+		./energy_storms_seq 20000 testing/test_files/test_02_a30k_p20k_w1 testing/test_files/test_02_a30k_p20k_w2 testing/test_files/test_02_a30k_p20k_w3 testing/test_files/test_02_a30k_p20k_w4 testing/test_files/test_02_a30k_p20k_w5 testing/test_files/test_02_a30k_p20k_w6
 
 run_mpi:
-		mpirun $(MPIRUN_FLAGS) ./energy_storms_mpi_omp 20000 test_files/test_02_a30k_p20k_w1 test_files/test_02_a30k_p20k_w2 test_files/test_02_a30k_p20k_w3 test_files/test_02_a30k_p20k_w4 test_files/test_02_a30k_p20k_w5 test_files/test_02_a30k_p20k_w6
+		mpirun $(MPIRUN_FLAGS) ./energy_storms_mpi_omp 20000 testing/test_files/test_02_a30k_p20k_w1 testing/test_files/test_02_a30k_p20k_w2 testing/test_files/test_02_a30k_p20k_w3 testing/test_files/test_02_a30k_p20k_w4 testing/test_files/test_02_a30k_p20k_w5 testing/test_files/test_02_a30k_p20k_w6
 
 run_cuda:
-		srun -N 1 -n 1 ./energy_storms_cuda 20000 test_files/test_02_a30k_p20k_w1 test_files/test_02_a30k_p20k_w2 test_files/test_02_a30k_p20k_w3 test_files/test_02_a30k_p20k_w4 test_files/test_02_a30k_p20k_w5 test_files/test_02_a30k_p20k_w6
+		srun -N 1 -n 1 ./energy_storms_cuda 20000 testing/test_files/test_02_a30k_p20k_w1 testing/test_files/test_02_a30k_p20k_w2 testing/test_files/test_02_a30k_p20k_w3 testing/test_files/test_02_a30k_p20k_w4 testing/test_files/test_02_a30k_p20k_w5 testing/test_files/test_02_a30k_p20k_w6
 
 run_cuda_profile:
-		srun -N 1 -n 1 nsys profile --stats=true --force-overwrite=true -o report_energy_storms ./energy_storms_cuda 20000 test_files/test_02_a30k_p20k_w1 test_files/test_02_a30k_p20k_w2 test_files/test_02_a30k_p20k_w3 test_files/test_02_a30k_p20k_w4 test_files/test_02_a30k_p20k_w5 test_files/test_02_a30k_p20k_w6
+		srun -N 1 -n 1 nsys profile --stats=true --force-overwrite=true -o report_energy_storms ./energy_storms_cuda 20000 testing/test_files/test_02_a30k_p20k_w1 testing/test_files/test_02_a30k_p20k_w2 testing/test_files/test_02_a30k_p20k_w3 testing/test_files/test_02_a30k_p20k_w4 testing/test_files/test_02_a30k_p20k_w5 testing/test_files/test_02_a30k_p20k_w6
 
 run_cuda_test_1:
-		srun -N 1 -n 1 ./energy_storms_cuda 20 test_files/test_01_a35_p8_w1 test_files/test_01_a35_p7_w2 test_files/test_01_a35_p5_w3 test_files/test_01_a35_p8_w4
+		srun -N 1 -n 1 ./energy_storms_cuda 20 testing/test_files/test_01_a35_p8_w1 testing/test_files/test_01_a35_p7_w2 testing/test_files/test_01_a35_p5_w3 testing/test_files/test_01_a35_p8_w4
 
 run_cuda_test_2:
-		srun -N 1 -n 1 ./energy_storms_cuda 20000 test_files/test_02_a30k_p20k_w1 test_files/test_02_a30k_p20k_w2 test_files/test_02_a30k_p20k_w3 test_files/test_02_a30k_p20k_w4 test_files/test_02_a30k_p20k_w5 test_files/test_02_a30k_p20k_w6
+		srun -N 1 -n 1 ./energy_storms_cuda 20000 testing/test_files/test_02_a30k_p20k_w1 testing/test_files/test_02_a30k_p20k_w2 testing/test_files/test_02_a30k_p20k_w3 testing/test_files/test_02_a30k_p20k_w4 testing/test_files/test_02_a30k_p20k_w5 testing/test_files/test_02_a30k_p20k_w6
 
 run_cuda_test_3:
-		srun -N 1 -n 1 ./energy_storms_cuda 20 test_files/test_03_a20_p4_w1
+		srun -N 1 -n 1 ./energy_storms_cuda 20 testing/test_files/test_03_a20_p4_w1
 
 run_cuda_test_4:
-		srun -N 1 -n 1 ./energy_storms_cuda 20 test_files/test_04_a20_p4_w1
+		srun -N 1 -n 1 ./energy_storms_cuda 20 testing/test_files/test_04_a20_p4_w1
 
 run_cuda_test_5:
-		srun -N 1 -n 1 ./energy_storms_cuda 20 test_files/test_05_a20_p4_w1
+		srun -N 1 -n 1 ./energy_storms_cuda 20 testing/test_files/test_05_a20_p4_w1
 
 run_cuda_test_6:
-		srun -N 1 -n 1 ./energy_storms_cuda 20 test_files/test_06_a20_p4_w1
+		srun -N 1 -n 1 ./energy_storms_cuda 20 testing/test_files/test_06_a20_p4_w1
 
 run_cuda_test_7:
-		srun -N 1 -n 1 ./energy_storms_cuda 1000000 test_files/test_07_a1M_p5k_w1 test_files/test_07_a1M_p5k_w2 test_files/test_07_a1M_p5k_w3 test_files/test_07_a1M_p5k_w4
+		srun -N 1 -n 1 ./energy_storms_cuda 1000000 testing/test_files/test_07_a1M_p5k_w1 testing/test_files/test_07_a1M_p5k_w2 testing/test_files/test_07_a1M_p5k_w3 testing/test_files/test_07_a1M_p5k_w4
 
 run_cuda_test_8:
-		srun -N 1 -n 1 ./energy_storms_cuda 100000000 test_files/test_08_a100M_p1_w1 test_files/test_08_a100M_p1_w2 test_files/test_08_a100M_p1_w3
+		srun -N 1 -n 1 ./energy_storms_cuda 100000000 testing/test_files/test_08_a100M_p1_w1 testing/test_files/test_08_a100M_p1_w2 testing/test_files/test_08_a100M_p1_w3
 
 run_cuda_test_9_size_16:
-		srun -N 1 -n 1 ./energy_storms_cuda 16 test_files/test_09_a16-17_p3_w1
+		srun -N 1 -n 1 ./energy_storms_cuda 16 testing/test_files/test_09_a16-17_p3_w1
 
 run_cuda_test_9_size_17:
-		srun -N 1 -n 1 ./energy_storms_cuda 17 test_files/test_09_a16-17_p3_w1
+		srun -N 1 -n 1 ./energy_storms_cuda 17 testing/test_files/test_09_a16-17_p3_w1
