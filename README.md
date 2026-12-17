@@ -30,7 +30,7 @@ This project was developed for the **Multi-core Programming** course (B.Sc. in C
 #### Hybrid MPI + OpenMP
 
 - **Distributed memory:** Distributed data across MPI ranks with non-blocking boundary exchanges (`MPI_Isend`/`MPI_Irecv`) and a single `MPI_MAXLOC` collective reduction.
-- **NUMA-aware OpenMP:** Matched the cluster's NUMA topology (1 MPI rank × 4 OpenMP threads per 4-core NUMA domain, bound to physical cores to stay local to each 16 MB L3 slice), used manual thread partitioning to avoid barrier overhead and false sharing, and wrote a custom `#pragma omp declare reduction`.
+- **NUMA-aware OpenMP:** Matched the cluster's NUMA topology (1 MPI rank × 4 OpenMP threads per 4-core NUMA domain, bound to physical cores to stay local to each 16 MB L3 slice), used manual thread partitioning to avoid barrier overhead and false sharing.
 - **SIMD vectorization:** Unlocked `#pragma omp simd` vectorization with 64-byte aligned memory (`posix_memalign`) and branch elimination (including proving one guard branch was mathematically dead code).
 
 #### CUDA
@@ -58,7 +58,7 @@ The sequential reference builds and runs on any machine with `gcc`:
 
 ```sh
 make energy_storms_seq
-./energy_storms_seq 20000 testing/test_files/test_02_a30k_p20k_w{1,2,3,4,5,6}
+make run-seq
 ```
 
 The MPI+OpenMP (`student.mk`), CUDA, and Slurm benchmarking targets are configured for the Sapienza cluster. To list all test, benchmark, and plot targets:
