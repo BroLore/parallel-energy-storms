@@ -25,11 +25,11 @@ typedef struct {
 
 // Custom OpenMP reduction operation to find the maximum energy and its position across threads
 #pragma omp declare reduction( \
-    max_pos_red : \         // reduction identifier
-    struct max_pos : \      // reduction type
-    omp_out = omp_in.max_energy > omp_out.max_energy
-              ? omp_in 
-              : omp_out
+    max_pos_red : \
+    struct max_pos : \
+    omp_out = omp_in.max_energy > omp_out.max_energy \
+              ? omp_in \
+              : omp_out \
     ) initializer(omp_priv = {-FLT_MAX, -1})
 
 /**
@@ -158,6 +158,10 @@ void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *po
         memcpy(layer_chunk_copy, layer_chunk, chunk_size * sizeof(float));
     
         // Exchange boundary values with neighboring processes
+        MPI_Request requests[4];
+	    for (size_t i = 0; i < 4; i++) requests[i] = MPI_REQUEST_NULL;
+        float prev_val = 0.0f, next_val = 0.0f;
+
         if (my_rank != 0)          MPI_Irecv(&prev_val,              1, MPI_FLOAT, my_rank-1, 0, MPI_COMM_WORLD, &requests[1]);
         if (my_rank != comm_sz-1)  MPI_Irecv(&next_val,              1, MPI_FLOAT, my_rank+1, 0, MPI_COMM_WORLD, &requests[3]);
         if (my_rank != 0)          MPI_Isend(&layer_chunk[0],        1, MPI_FLOAT, my_rank-1, 0, MPI_COMM_WORLD, &requests[0]);
