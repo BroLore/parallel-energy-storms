@@ -82,8 +82,8 @@ void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *po
 
     // - PARTICLES ALLOCATION
     int max_storm_size = 0;
-    for(int i=0; i<num_storms; i++) { 
-        if(storms[i].size > max_storm_size) max_storm_size = storms[i].size; 
+    for (int i=0; i<num_storms; i++) {
+        if(storms[i].size > max_storm_size) max_storm_size = storms[i].size;
     }
     Particles *particles_array;
     posix_memalign((void**)&particles_array, 64, max_storm_size * sizeof(Particles));
@@ -187,8 +187,8 @@ void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *po
 
         // Check first position (only if not first chunk of the layer)
         if (my_rank != 0) {
-            local.max = layer_chunk[0];
-            local.pos = 0;
+            local.max_energy = layer_chunk[0];
+            local.position = 0;
         }
 
         // Check middle positions
@@ -197,9 +197,9 @@ void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *po
         #pragma omp parallel for schedule(static) reduction(max_pos_red:local)
         for ( int k=1; k < last_pos; k++ ) {
             if ( layer_chunk[k] > layer_chunk[k-1] && layer_chunk[k] > layer_chunk[k+1] ) {
-                if ( layer_chunk[k] > local.max ) {
-                    local.max = layer_chunk[k];
-                    local.pos = k;
+                if ( layer_chunk[k] > local.max_energy ) {
+                    local.max_energy = layer_chunk[k];
+                    local.position = k;
                 }
             }
         }
@@ -207,21 +207,21 @@ void core(int layer_size, int num_storms, Storm *storms, float *maximum, int *po
         // Check last position (only if not last chunk of the layer)
         if ( my_rank != comm_sz-1 ) {
             if ( layer_chunk[last_pos] > layer_chunk[last_pos-1] ) {
-                if ( layer_chunk[last_pos] > local.max ) {
-                    local.max = layer_chunk[last_pos];
-                    local.pos = last_pos;
+                if ( layer_chunk[last_pos] > local.max_energy ) {
+                    local.max_energy = layer_chunk[last_pos];
+                    local.position = last_pos;
                 }
             }
         }
         
         // --------- FIND GLOBAL MAXIMUM (MPI Reduction) ---------
         struct max_pos global;
-        if (local.pos != -1) local.pos += global_start;
-        
+        if (local.position != -1) local.position += global_start;
+
         MPI_Reduce(&local, &global, 1, MPI_FLOAT_INT, MPI_MAXLOC, 0, MPI_COMM_WORLD);
-        
-        maximum[i] = global.max;
-        positions[i] = global.pos;
+
+        maximum[i] = global.max_energy;
+        positions[i] = global.position;
     }
  
     // - FREE ALLOCATED MEMORY

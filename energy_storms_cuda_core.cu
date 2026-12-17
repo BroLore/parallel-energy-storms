@@ -122,7 +122,7 @@ __global__ void energy_scale_kernel(int *d_posval, struct Particle* d_particles,
 
 // Kernel to find the maximum value and its position in the layer using parallel reduction
 __global__ void local_max_kernel(float* layer, struct max_pos* max_per_block, int layer_size) {
-    int global_id = blockIdx.x * blockDim.x + threadIdx.x // Global Thread ID;
+    int global_id = blockIdx.x * blockDim.x + threadIdx.x; // Global Thread ID
     int block_local_id = threadIdx.x;                     // Local thread ID within the block
     int block_size = blockDim.x;
 
