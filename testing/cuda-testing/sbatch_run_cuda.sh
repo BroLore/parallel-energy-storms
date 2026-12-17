@@ -15,11 +15,14 @@
 #SBATCH --output=slurm_cuda/%x_%j.md
 
 # --- Test Configuration (1-9) ---
-# Overridable with: make run-tests TEST_NUM=7
+# Overridable from testing/ with: make run-cuda-tests TEST_NUM=7 BLOCK_SIZE=256
 TEST_NUM="${TEST_NUM:-2}"
+BLOCK_SIZE="${BLOCK_SIZE:-128}"
 
 # --- Path Setup ---
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# sbatch runs a copy of this script, so locate the repo from the submit dir
+# (testing/cuda-testing), not from the script's own path.
+SCRIPT_DIR="${SLURM_SUBMIT_DIR:-$PWD}"
 ROOT_DIR="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 BIN="${ROOT_DIR}/energy_storms_cuda"
 TF="${ROOT_DIR}/testing/test_files"
@@ -29,8 +32,10 @@ mkdir -p "${SCRIPT_DIR}/slurm_cuda"
 source /home/guest/init-hpc.sh
 
 # --- COMPILATION ---
+# The block size is a compile-time constant (NUM_THREADS_PER_BLOCK).
+echo "Block size: ${BLOCK_SIZE}"
 make -C "${ROOT_DIR}" clean
-make -C "${ROOT_DIR}" energy_storms_cuda
+make -C "${ROOT_DIR}" energy_storms_cuda CUDA_EXTRA_CFLAGS="-O3 -DNUM_THREADS_PER_BLOCK=${BLOCK_SIZE}"
 
 print_expected_result() {
     local test_key=$1

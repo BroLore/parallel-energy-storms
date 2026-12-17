@@ -5,16 +5,20 @@
 # the OMP_* environment exports.
 #
 # Paths here are relative to this directory (testing/):
-#   binaries   -> ../energy_storms_{seq,mpi_omp}
+#   binaries   -> ../energy_storms_{seq,mpi_omp,cuda}
 #   test data  -> test_files/...
 # The Slurm/plot rules cd into their subdirectory first, because those scripts
-# derive ROOT_DIR/TEST_DIR from SLURM_SUBMIT_DIR and the plotting scripts write
-# to plots/ relative to the working directory.
+# derive ROOT_DIR/TEST_DIR from SLURM_SUBMIT_DIR and the plotting scripts read
+# csv_results/ and write plots/ relative to the working directory. Slurm opens
+# the job's --output file before the script runs, so each Slurm rule creates
+# that directory first.
 
 include ../student.mk
 
-PYTHON   ?= python3
-TEST_NUM ?= 2
+PYTHON     ?= python3
+TEST_NUM   ?= 2
+BLOCK_SIZE ?= 128
+FIRST_TEST ?= 1
 
 .PHONY: help generate-tests \
         run_seq_test_1 run_seq_test_2 run_seq_test_3 run_seq_test_4 run_seq_test_5 \
@@ -22,10 +26,13 @@ TEST_NUM ?= 2
         run_mpi_omp_test_1 run_mpi_omp_test_2 run_mpi_omp_test_3 run_mpi_omp_test_4 \
         run_mpi_omp_test_5 run_mpi_omp_test_6 run_mpi_omp_test_7 run_mpi_omp_test_8 \
         run_mpi_omp_test_9 run_mpi_omp_test_10 \
+        run_cuda_test_1 run_cuda_test_2 run_cuda_test_3 run_cuda_test_4 run_cuda_test_5 \
+        run_cuda_test_6 run_cuda_test_7 run_cuda_test_8 run_cuda_test_9 run_cuda_test_10 \
         run_seq_perf_profile_test run_perf_profile_test_2 run_perf_profile_test_heavy \
         run-parallel-default-tests run-parallel-custom-tests run-parallel-fibonacci-tests \
-        run-cuda-tests run-cuda-profile \
+        run-cuda-tests run-cuda-custom-tests run-cuda-fibonacci-tests run-cuda-profile \
         plot-heatmap-custom-tests plot-heatmap-fibonacci-tests plot-scaling-custom-tests \
+        plot-cuda-heatmap-custom-tests plot-cuda-scaling-custom-tests plot-seq-treemap \
         perf-profile-mpi-omp perf-profile-seq
 
 help:
@@ -37,18 +44,23 @@ help:
 	@echo "  Direct runs (no Slurm)"
 	@echo "    make run_seq_test_1 .. run_seq_test_10   # sequential reference"
 	@echo "    make run_mpi_omp_test_1 .. run_mpi_omp_test_10"
+	@echo "    make run_cuda_test_1 .. run_cuda_test_10     # via srun"
 	@echo "    make run_seq_perf_profile_test / run_perf_profile_test_2 / run_perf_profile_test_heavy"
 	@echo ""
 	@echo "  Slurm jobs"
 	@echo "    make run-parallel-default-tests  # standard tests 2/7/8 via Slurm"
 	@echo "    make run-parallel-custom-tests   # custom suite via Slurm"
 	@echo "    make run-parallel-fibonacci-tests"
-	@echo "    make run-cuda-tests TEST_NUM=7   # default TEST_NUM=2"
+	@echo "    make run-cuda-tests TEST_NUM=7 [BLOCK_SIZE=256]   # default TEST_NUM=2, BLOCK_SIZE=128"
+	@echo "    make run-cuda-custom-tests [BLOCK_SIZE=..] [FIRST_TEST=..]"
+	@echo "    make run-cuda-fibonacci-tests [BLOCK_SIZE=..] [FIRST_TEST=..]"
 	@echo "    make run-cuda-profile            # nsys"
 	@echo ""
 	@echo "  Plotting"
 	@echo "    make plot-heatmap-custom-tests / plot-heatmap-fibonacci-tests"
 	@echo "    make plot-scaling-custom-tests"
+	@echo "    make plot-cuda-heatmap-custom-tests [BLOCK_SIZE=..] / plot-cuda-scaling-custom-tests"
+	@echo "    make plot-seq-treemap            # needs plotly + kaleido"
 	@echo ""
 	@echo "  Profiling"
 	@echo "    make perf-profile-mpi-omp / perf-profile-seq"
@@ -122,6 +134,38 @@ run_mpi_omp_test_9:
 run_mpi_omp_test_10:
 		mpirun $(MPIRUN_FLAGS) ../energy_storms_mpi_omp 17 test_files/test_09_a16-17_p3_w1
 
+# --- CUDA (direct, via srun) -----------------------------------------------
+
+run_cuda_test_1:
+		srun -N 1 -n 1 ../energy_storms_cuda 35 test_files/test_01_a35_p8_w1 test_files/test_01_a35_p7_w2 test_files/test_01_a35_p5_w3 test_files/test_01_a35_p8_w4
+
+run_cuda_test_2:
+		srun -N 1 -n 1 ../energy_storms_cuda 20000 test_files/test_02_a30k_p20k_w1 test_files/test_02_a30k_p20k_w2 test_files/test_02_a30k_p20k_w3 test_files/test_02_a30k_p20k_w4 test_files/test_02_a30k_p20k_w5 test_files/test_02_a30k_p20k_w6
+
+run_cuda_test_3:
+		srun -N 1 -n 1 ../energy_storms_cuda 20 test_files/test_03_a20_p4_w1
+
+run_cuda_test_4:
+		srun -N 1 -n 1 ../energy_storms_cuda 20 test_files/test_04_a20_p4_w1
+
+run_cuda_test_5:
+		srun -N 1 -n 1 ../energy_storms_cuda 20 test_files/test_05_a20_p4_w1
+
+run_cuda_test_6:
+		srun -N 1 -n 1 ../energy_storms_cuda 20 test_files/test_06_a20_p4_w1
+
+run_cuda_test_7:
+		srun -N 1 -n 1 ../energy_storms_cuda 1000000 test_files/test_07_a1M_p5k_w1 test_files/test_07_a1M_p5k_w2 test_files/test_07_a1M_p5k_w3 test_files/test_07_a1M_p5k_w4
+
+run_cuda_test_8:
+		srun -N 1 -n 1 ../energy_storms_cuda 100000000 test_files/test_08_a100M_p1_w1 test_files/test_08_a100M_p1_w2 test_files/test_08_a100M_p1_w3
+
+run_cuda_test_9:
+		srun -N 1 -n 1 ../energy_storms_cuda 16 test_files/test_09_a16-17_p3_w1
+
+run_cuda_test_10:
+		srun -N 1 -n 1 ../energy_storms_cuda 17 test_files/test_09_a16-17_p3_w1
+
 # --- Profiling (direct) ----------------------------------------------------
 
 run_seq_perf_profile_test:
@@ -138,18 +182,31 @@ run_perf_profile_test_heavy:
 # resolve correctly.
 
 run-parallel-default-tests:
+	mkdir -p mpi-testing/sbatch_results
 	cd mpi-testing && sbatch scripts/default_tests_run_slurm.sh
 
 run-parallel-custom-tests:
+	mkdir -p mpi-testing/sbatch_results mpi-testing/csv_results
 	cd mpi-testing && sbatch scripts/custom_tests_run_slurm.sh custom_tests
 
 run-parallel-fibonacci-tests:
+	mkdir -p mpi-testing/sbatch_results mpi-testing/csv_results
 	cd mpi-testing && sbatch scripts/custom_tests_run_slurm.sh fibonacci_tests
 
 run-cuda-tests:
-	cd cuda-testing && sbatch --export=ALL,TEST_NUM=$(TEST_NUM) sbatch_run_cuda.sh
+	mkdir -p cuda-testing/slurm_cuda
+	cd cuda-testing && sbatch --export=ALL,TEST_NUM=$(TEST_NUM),BLOCK_SIZE=$(BLOCK_SIZE) sbatch_run_cuda.sh
+
+run-cuda-custom-tests:
+	mkdir -p cuda-testing/slurm_cuda
+	cd cuda-testing && sbatch --export=ALL,BLOCK_SIZE=$(BLOCK_SIZE),FIRST_TEST=$(FIRST_TEST) scripts/custom_tests_run_slurm.sh custom_tests
+
+run-cuda-fibonacci-tests:
+	mkdir -p cuda-testing/slurm_cuda
+	cd cuda-testing && sbatch --export=ALL,BLOCK_SIZE=$(BLOCK_SIZE),FIRST_TEST=$(FIRST_TEST) scripts/custom_tests_run_slurm.sh fibonacci_tests
 
 run-cuda-profile:
+	mkdir -p cuda-testing/slurm_cuda
 	cd cuda-testing && sbatch sbatch_profile_cuda.sh
 
 # --- Plotting --------------------------------------------------------------
@@ -162,12 +219,23 @@ plot-heatmap-fibonacci-tests:
 	cd mpi-testing && $(PYTHON) scripts/custom_tests_heatmap_plots.py csv_results/fibonacci_tests_output.csv plots/fibonacci_tests
 
 plot-scaling-custom-tests:
-	cd mpi-testing && $(PYTHON) scripts/custom_tests_scaling_plots.py csv_results/custom_tests_output.csv plots/custom_tests
+	cd mpi-testing && $(PYTHON) scripts/custom_tests_scaling_plots.py csv_results/custom_tests_output.csv plots
+
+plot-cuda-heatmap-custom-tests:
+	cd cuda-testing && $(PYTHON) scripts/custom_tests_heatmap_plots.py csv_results/custom_tests_output.csv plots $(BLOCK_SIZE)
+
+plot-cuda-scaling-custom-tests:
+	cd cuda-testing && $(PYTHON) scripts/custom_tests_scaling_plots.py csv_results/custom_tests_output.csv plots
+
+plot-seq-treemap:
+	cd seq-testing && $(PYTHON) scripts/treemap_plot_generator.py
 
 # --- Profiling (Slurm) -----------------------------------------------------
 
 perf-profile-mpi-omp:
+	mkdir -p mpi-testing/sbatch_results
 	cd mpi-testing && sbatch scripts/perf_profile_mpi_omp_slurm.sh
 
 perf-profile-seq:
+	mkdir -p seq-testing/sbatch_results
 	cd seq-testing && sbatch scripts/perf_profile_seq_slurm.sh

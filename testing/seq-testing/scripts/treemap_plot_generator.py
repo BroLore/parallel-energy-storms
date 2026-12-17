@@ -1,3 +1,10 @@
+"""
+Treemap of the sequential program's cycle counts (Test 2), as measured with
+callgrind (raw dumps in ../callgrind/). Writes plots/seq_cycle_count_treemap.svg.
+Requires plotly and kaleido.
+"""
+import os
+
 import plotly.graph_objects as go
 
 profiling_data = [
@@ -31,5 +38,5 @@ fig = go.Figure(go.Treemap(
 ))
 
 fig.update_layout(margin=dict(t=50, l=25, r=25, b=25))
-fig.show()
+os.makedirs("plots", exist_ok=True)
 fig.write_image("plots/seq_cycle_count_treemap.svg", scale=3)

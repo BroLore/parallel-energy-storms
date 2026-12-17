@@ -5,7 +5,12 @@
 
 #include "energy_storms.h"
 
-#define NUM_THREADS_PER_BLOCK 128  
+// Threads per block. Override at compile time for block-size sweeps, e.g.
+//   make energy_storms_cuda CUDA_EXTRA_CFLAGS="-O3 -DNUM_THREADS_PER_BLOCK=256"
+// Must be a power of two (the max reduction halves it each step).
+#ifndef NUM_THREADS_PER_BLOCK
+#define NUM_THREADS_PER_BLOCK 128
+#endif
 #define SHARED_TILE_SIZE 1024 // 1 KB
 
 // Structure to hold precomputed energy and position for each particle 

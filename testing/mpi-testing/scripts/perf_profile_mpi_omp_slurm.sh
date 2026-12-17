@@ -32,6 +32,4 @@ export OMP_PROC_BIND=close
 
 # --- Execution ---
 echo "Starting Simulation"
-cd "${TEST_DIR}"
-
-make run_perf_profile_test_heavy
+make -C "${ROOT_DIR}/testing" run_perf_profile_test_heavy

@@ -1,8 +1,10 @@
 """
 Custom test file generator for benchmark runs.
 
-This script creates 100 test folders under `../test_files/custom_tests`.
-Each folder contains 4 wave files with random `(position, energy)` pairs.
+Creates two suites under `../test_files/`, each test folder holding 4 wave
+files with random `(position, energy)` pairs:
+- `custom_tests/`: 100 tests, layer size and particle count both doubling.
+- `custom_fibonacci_tests/`: 169 tests, both growing as a Fibonacci sequence.
 """
 
 import random
@@ -10,42 +12,39 @@ import os
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
-def genera_test_particles(file_path, num_particelle, max_posizione, max_energia):
+def write_wave_file(file_path, num_particles, max_position, max_energy):
     """
-    Generate one particle file inside `custom_test_files/test_<index>/`.
+    Write one wave file.
 
     File format:
     - First line: number of particles
     - Next lines: `<position> <energy>` for each particle
 
     Args:
-        nome_file: Output file name.
-        num_particelle: Number of particle rows to generate for this specific wave.
-        max_posizione: Upper bound (exclusive) for position values.
-        max_energia: Upper bound (inclusive) for energy values.
-        k: Wave index (kept for compatibility with caller naming loop).
-        i: Test folder index (0-based).
-        layer_size: Current layer size (used for folder naming).
+        file_path: Output file path.
+        num_particles: Number of particle rows to generate for this wave.
+        max_position: Upper bound (exclusive) for position values.
+        max_energy: Upper bound (inclusive) for energy values.
     """
     
     with open(file_path, 'w') as f:
         # First line stores how many particle rows follow.
-        f.write(f"{num_particelle}\n")
+        f.write(f"{num_particles}\n")
         
         # Generate (position, energy) pairs.
         # random.choices allows repeated positions (sampling with replacement).
-        posizioni = random.choices(range(max_posizione), k=num_particelle)
-        for pos in posizioni:
-            energia = random.randint(1, max_energia)
-            f.write(f"{pos} {energia}\n")
+        positions = random.choices(range(max_position), k=num_particles)
+        for pos in positions:
+            energy = random.randint(1, max_energy)
+            f.write(f"{pos} {energy}\n")
             
-    print(f"File '{file_path}' generato con {num_particelle} particelle.")
+    print(f"File '{file_path}' generated with {num_particles} particles.")
 
 
 def generate_custom_tests():
     # Initialize Directory
-    fib_dir = os.path.join(BASE_DIR, '..', 'test_files', 'custom_tests')
-    os.makedirs(fib_dir, exist_ok=True)
+    out_dir = os.path.join(BASE_DIR, '..', 'test_files', 'custom_tests')
+    os.makedirs(out_dir, exist_ok=True)
 
     # Base generation parameters.
     max_energy = 5000             # Maximum generated particle energy.
@@ -65,7 +64,7 @@ def generate_custom_tests():
         # - Each wave gets one quarter of current particle budget
         # - Then double particle budget for next folder
         for j in range(10):
-            test_dir = os.path.join(fib_dir, f'test_{(i*10)+j+1}_l{layer_size}_p{n_part_test}')
+            test_dir = os.path.join(out_dir, f'test_{(i*10)+j+1}_l{layer_size}_p{n_part_test}')
             os.makedirs(test_dir, exist_ok=True)
 
             for k in range(4):
@@ -73,11 +72,11 @@ def generate_custom_tests():
                 file_path = os.path.join(test_dir, f"test_l{layer_size}_p{n_part_wave}_v{k}")
                 
                 # Passed n_part_wave for generation, and layer_size/n_part_test for folder naming
-                genera_test_particles(
+                write_wave_file(
                     file_path=file_path,
-                    num_particelle=n_part_wave, 
-                    max_posizione=layer_size, 
-                    max_energia=max_energy
+                    num_particles=n_part_wave, 
+                    max_position=layer_size, 
+                    max_energy=max_energy
                 )
 
             # Increase particle budget for next folder.
@@ -115,11 +114,11 @@ def generate_fibonacci_tests():
                 n_part_wave = int(n_part_test / 4)
                 file_path = os.path.join(test_dir, f"test_l{layer_size}_p{n_part_wave}_v{k}")
                 
-                genera_test_particles(
+                write_wave_file(
                     file_path=file_path, 
-                    num_particelle=n_part_wave, 
-                    max_posizione=layer_size, 
-                    max_energia=max_energy
+                    num_particles=n_part_wave, 
+                    max_position=layer_size, 
+                    max_energy=max_energy
                 )
             
             # --- Fibonacci Particle Scaling ---

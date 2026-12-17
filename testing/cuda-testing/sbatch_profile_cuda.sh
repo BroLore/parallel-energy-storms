@@ -11,7 +11,9 @@
 #SBATCH --error=slurm_cuda/profile_cuda_job_%j.err
 
 # --- Path Setup ---
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# sbatch runs a copy of this script, so locate the repo from the submit dir
+# (testing/cuda-testing), not from the script's own path.
+SCRIPT_DIR="${SLURM_SUBMIT_DIR:-$PWD}"
 ROOT_DIR="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 BIN="${ROOT_DIR}/energy_storms_cuda"
 TF="${ROOT_DIR}/testing/test_files"

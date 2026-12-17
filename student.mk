@@ -14,7 +14,7 @@ export OMP_PROC_BIND=close
 #     pe=4        -> Reserve 4 cores for each MPI Rank (for its 4 OpenMP threads).
 # --bind-to core  -> Pin the processes to physical cores so the OS doesn't move them.
 # --report-bindings -> Prints the layout to the output file (proof it worked).
-MPIRUN_FLAGS = --map-by ppr:1:numa:pe=4 --bind-to core #solo su leader board: --oversubscribe
+MPIRUN_FLAGS = --map-by ppr:1:numa:pe=4 --bind-to core  # on the leaderboard only: --oversubscribe
 
 # --- Compiler Flags ---
 

@@ -1,3 +1,4 @@
+import sys
 import pandas as pd
 import matplotlib.pyplot as plt
 import seaborn as sns
@@ -9,7 +10,8 @@ import matplotlib.ticker as ticker
 # ==========================================
 # 0. CONFIGURATION & SETUP
 # ==========================================
-CSV_FILE_PATH = 'csv_results/custom_tests_output.csv'
+# Usage: custom_tests_scaling_plots.py [csv_file] [output_dir]
+CSV_FILE_PATH = sys.argv[1] if len(sys.argv) > 1 else 'csv_results/custom_tests_output.csv'
 
 PROBLEM_SIZES = {
     'Small (16K)':  {'layer': 16384,   'parts': 16384},
@@ -26,7 +28,7 @@ PRIMARY_NUM_PARTICLES = 1048576
 # Layer sizes to include in weak scaling (power-of-two sweep)
 WEAK_LAYER_SIZES = [16384, 131072, 524288, 1048576]
 
-OUTPUT_DIR = 'plots'
+OUTPUT_DIR = sys.argv[2] if len(sys.argv) > 2 else 'plots'
 os.makedirs(OUTPUT_DIR, exist_ok=True)
 
 CORE_TICKS = [1, 2, 4, 8, 16, 32, 64, 128]

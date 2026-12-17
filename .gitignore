@@ -119,16 +119,27 @@ fabric.properties
 
 # End of https://www.toptal.com/developers/gitignore/api/clion
 .DS_Store
-/slurm_cuda
-/testing/slurm_cuda
-/testing/csv_results
-/testing/custom_test_files
-/mpi-testing/csv_results
-/mpi-testing/plots/custom_tests
-/mpi-testing/plots/fibonacci_tests
-/mpi-testing/reports_results
-/mpi-testing/sbatch_results
-/myenv/bin
+__pycache__/
 /myenv
-/testing/test_files/custom_fibonacci_tests
-/testing/test_files/custom_tests
+/.venv
+
+# --- Testing outputs (regenerated on the cluster) ---
+# Generated input suites (make -C testing generate-tests)
+/testing/test_files/custom_tests/
+/testing/test_files/custom_fibonacci_tests/
+/testing/test_files/t1_w1
+# Slurm job logs
+/testing/mpi-testing/sbatch_results/
+/testing/seq-testing/sbatch_results/
+/testing/cuda-testing/slurm_cuda/
+# Per-job MPI results (the aggregated custom_tests_output.csv files are kept)
+/testing/mpi-testing/csv_results/results_*.csv
+/testing/mpi-testing/reports_results/
+# Heatmap plot outputs
+/testing/mpi-testing/plots/custom_tests/
+/testing/mpi-testing/plots/fibonacci_tests/
+# Profiler output
+*.nsys-rep
+*.qdrep
+*.sqlite
+perf_stat_rank_*.txt

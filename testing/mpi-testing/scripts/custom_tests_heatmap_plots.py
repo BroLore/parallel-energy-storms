@@ -2,16 +2,18 @@ import pandas as pd
 import matplotlib.pyplot as plt
 import matplotlib.ticker as ticker
 import os
+import sys
 
-# 1. Load the data from your specific CSV path
-csv_file_path = 'csv_results/custom_tests_output.csv'
+# Usage: custom_tests_heatmap_plots.py [csv_file] [output_dir]
+csv_file_path = sys.argv[1] if len(sys.argv) > 1 else 'csv_results/custom_tests_output.csv'
+output_dir = sys.argv[2] if len(sys.argv) > 2 else 'plots'
 
 try:
     df = pd.read_csv(csv_file_path)
 except FileNotFoundError:
     print(f"Error: Could not find the file at {csv_file_path}")
     print("Please ensure the script is running from the correct directory.")
-    exit()
+    sys.exit(1)
 
 # Ensure the dataframe is sorted by total_cores
 df = df.sort_values(by='total_cores')
@@ -95,7 +97,7 @@ else:
 plt.style.use('seaborn-v0_8-whitegrid')
 
 # Create a directory for the plots
-os.makedirs('plots', exist_ok=True)
+os.makedirs(output_dir, exist_ok=True)
 
 # Define a formatter that converts numeric values to simple strings (removes scientific notation and powers)
 scalar_formatter = ticker.FuncFormatter(lambda y, _: '{:g}'.format(y))
@@ -125,7 +127,7 @@ if not strong_df.empty:
     
     plt.legend()
     plt.grid(True)
-    plt.savefig('plots/strong_scaling_speedup.png', bbox_inches='tight')
+    plt.savefig(os.path.join(output_dir, 'strong_scaling_speedup.png'), bbox_inches='tight')
     plt.close()
 
 # Graph 2: Weak Scaling (Time vs Cores)
@@ -155,7 +157,7 @@ if not weak_df.empty:
     
     plt.legend()
     plt.grid(True)
-    plt.savefig('plots/weak_scaling_time.png', bbox_inches='tight')
+    plt.savefig(os.path.join(output_dir, 'weak_scaling_time.png'), bbox_inches='tight')
     plt.close()
 
 # Graph 3: Strong Scaling Efficiency (Efficiency vs Cores)
@@ -183,10 +185,10 @@ if not strong_df.empty:
     
     plt.legend()
     plt.grid(True)
-    plt.savefig('plots/strong_scaling_efficiency.png', bbox_inches='tight')
+    plt.savefig(os.path.join(output_dir, 'strong_scaling_efficiency.png'), bbox_inches='tight')
     plt.close()
 
-print("Graphs have been successfully generated and saved as PNG files in the 'plots' directory:")
-print("- plots/strong_scaling_speedup.png")
-print("- plots/weak_scaling_time.png")
-print("- plots/strong_scaling_efficiency.png")
+print(f"Graphs have been successfully generated and saved as PNG files in '{output_dir}':")
+print(f"- {output_dir}/strong_scaling_speedup.png")
+print(f"- {output_dir}/weak_scaling_time.png")
+print(f"- {output_dir}/strong_scaling_efficiency.png")
