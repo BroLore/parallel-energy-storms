@@ -475,10 +475,24 @@ if not target_cores_df.empty:
     fig9, ax9 = plt.subplots(1, 1, figsize=(9, 7))
 
     time_pivot = target_cores_df.pivot_table(index='layer_size', columns='num_particles', values='time', aggfunc='mean')
-    sns.heatmap(time_pivot, cmap="magma", annot=True, fmt=".3f", annot_kws={"size": 9}, ax=ax9, square=True)
+
+    # Times span about three orders of magnitude and both axes double at each
+    # step, so the color scale is logarithmic too: on a linear scale almost
+    # every cell sits at the dark end and only the top-right corner shows contrast.
+    norm9 = mcolors.LogNorm(vmin=time_pivot.min().min(), vmax=time_pivot.max().max())
+    sns.heatmap(time_pivot, cmap="magma", norm=norm9, annot=True, fmt=".3f", annot_kws={"size": 9}, ax=ax9, square=True)
+
+    # Black numbers on the bright (orange to yellow) cells, white elsewhere;
+    # same cut-off as the CUDA heatmap.
+    for text in ax9.texts:
+        x, y = text.get_position()
+        value = time_pivot.iloc[int(y), int(x)]
+        text.set_color('black' if norm9(value) >= 0.74 else 'white')
 
     cbar9 = ax9.collections[0].colorbar
-    cbar9.set_label('Execution Time (Seconds)', fontweight='bold', fontsize=12)
+    cbar9.ax.yaxis.set_major_locator(ticker.LogLocator(base=10))
+    cbar9.ax.yaxis.set_major_formatter(ticker.FuncFormatter(lambda v, _: f"{v:g}"))
+    cbar9.set_label('Execution Time (Seconds, log scale)', fontweight='bold', fontsize=12)
 
     ax9.set_title(f'Execution Time Heatmap: Layer Size vs. Particles ({TARGET_CORES} cores)', fontsize=14, fontweight='bold', pad=15)
     ax9.set_xlabel('Number of Particles', fontsize=12, fontweight='bold')

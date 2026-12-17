@@ -15,7 +15,9 @@
 
 include ../student.mk
 
-PYTHON     ?= python3
+# Use the repo's .venv if there is one (see requirements.txt). The path is made
+# absolute because the plot rules cd into a subdirectory before running it.
+PYTHON     ?= $(if $(wildcard ../.venv/bin/python),$(abspath ../.venv/bin/python),python3)
 TEST_NUM   ?= 2
 BLOCK_SIZE ?= 128
 FIRST_TEST ?= 1
@@ -29,7 +31,7 @@ FIRST_TEST ?= 1
         run_cuda_test_1 run_cuda_test_2 run_cuda_test_3 run_cuda_test_4 run_cuda_test_5 \
         run_cuda_test_6 run_cuda_test_7 run_cuda_test_8 run_cuda_test_9 run_cuda_test_10 \
         run_seq_perf_profile_test run_perf_profile_test_2 run_perf_profile_test_heavy \
-        run-parallel-default-tests run-parallel-custom-tests run-parallel-fibonacci-tests \
+        run-mpi-omp-default-tests run-mpi-omp-custom-tests run-mpi-omp-fibonacci-tests \
         run-cuda-tests run-cuda-custom-tests run-cuda-fibonacci-tests run-cuda-profile \
         plot-heatmap-custom-tests plot-heatmap-fibonacci-tests plot-scaling-custom-tests \
         plot-cuda-heatmap-custom-tests plot-cuda-scaling-custom-tests plot-seq-treemap \
@@ -48,15 +50,15 @@ help:
 	@echo "    make run_seq_perf_profile_test / run_perf_profile_test_2 / run_perf_profile_test_heavy"
 	@echo ""
 	@echo "  Slurm jobs"
-	@echo "    make run-parallel-default-tests  # standard tests 2/7/8 via Slurm"
-	@echo "    make run-parallel-custom-tests   # custom suite via Slurm"
-	@echo "    make run-parallel-fibonacci-tests"
+	@echo "    make run-mpi-omp-default-tests     # standard tests 2/7/8"
+	@echo "    make run-mpi-omp-custom-tests      # custom suite"
+	@echo "    make run-mpi-omp-fibonacci-tests   # fibonacci suite"
 	@echo "    make run-cuda-tests TEST_NUM=7 [BLOCK_SIZE=256]   # default TEST_NUM=2, BLOCK_SIZE=128"
 	@echo "    make run-cuda-custom-tests [BLOCK_SIZE=..] [FIRST_TEST=..]"
 	@echo "    make run-cuda-fibonacci-tests [BLOCK_SIZE=..] [FIRST_TEST=..]"
 	@echo "    make run-cuda-profile            # nsys"
 	@echo ""
-	@echo "  Plotting"
+	@echo "  Plotting (needs the packages in requirements.txt, e.g. in ../.venv)"
 	@echo "    make plot-heatmap-custom-tests / plot-heatmap-fibonacci-tests"
 	@echo "    make plot-scaling-custom-tests"
 	@echo "    make plot-cuda-heatmap-custom-tests [BLOCK_SIZE=..] / plot-cuda-scaling-custom-tests"
@@ -181,15 +183,15 @@ run_perf_profile_test_heavy:
 # cd into the target subdir so SLURM_SUBMIT_DIR (and the scripts' ../.. paths)
 # resolve correctly.
 
-run-parallel-default-tests:
+run-mpi-omp-default-tests:
 	mkdir -p mpi-testing/sbatch_results
 	cd mpi-testing && sbatch scripts/default_tests_run_slurm.sh
 
-run-parallel-custom-tests:
+run-mpi-omp-custom-tests:
 	mkdir -p mpi-testing/sbatch_results mpi-testing/csv_results
 	cd mpi-testing && sbatch scripts/custom_tests_run_slurm.sh custom_tests
 
-run-parallel-fibonacci-tests:
+run-mpi-omp-fibonacci-tests:
 	mkdir -p mpi-testing/sbatch_results mpi-testing/csv_results
 	cd mpi-testing && sbatch scripts/custom_tests_run_slurm.sh fibonacci_tests
 

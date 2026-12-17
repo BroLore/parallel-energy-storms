@@ -12,7 +12,7 @@
 
 #columns(2)[
 = Introduction
-This report details the parallelization of the "Storms of high-energy particles" simulator, an exercise based on an EduHPC'18 Peachy Assignment @handout. This project was developed as part of the Multi core Programming course for the Bachelor's Degree in Computer Science at Sapienza University of Rome.
+This report details the parallelization of the "Storms of high-energy particles" simulator, an exercise based on an EduHPC'18 Peachy Assignment @handout. This project was developed as part of the Multi-core Programming course for the Bachelor's Degree in Computer Science at Sapienza University of Rome.
 For this assignment, we were provided with a sequential code @seq-core that simulates the effects of high-energy particle bombardment on a surface. The objective is to parallelize the given algorithm without altering its results.
 
 For more details on the assignment's objectives and the program's functionality, refer to the assignment handout @handout.
@@ -24,19 +24,19 @@ The simulation simplifies the exposed surface into a 1D array (layer) that store
   2. *Relaxation*: The material reacts by slightly distributing its charge. Each point of the layer is updated by averaging its value with its adjacent points.
   3. *Maximum Search*: The point with the maximum energy is located and its value and position are stored.
 
-*Program Time Complexity:* If we define $W$ as the number of waves, $P$ as the number of particles per wave, and $L$ as the layer size. The time complexity of the core algorithm is
+*Program Time Complexity:* If we define $W$ as the number of waves, $P$ as the number of particles per wave, and $L$ as the layer size, the time complexity of the core algorithm is
 
 $ cal(O)(W times P times L) $
 
-Breaking this down per wave, the Bombardment phase requires $cal(O)(P times L)$, instead the Relaxation and Maximum Search phases each require $cal(O)(L)$.
+Breaking this down per wave, the Bombardment phase requires $cal(O)(P times L)$, while the Relaxation and Maximum Search phases each require $cal(O)(L)$.
 
 == Sequential Implementation
 
-The sequential `C` program follows the previously specified algorithm. The complete implementation found in the file` energy_storms_core.c` @seq-core.
+The sequential `C` program follows the previously specified algorithm. The complete implementation can be found in the file `energy_storms_core.c` @seq-core.
 
 === Sequential Profiling <seq-profiling>
 
-To identify bottlenecks and determine where to focus our parallelization efforts, we profiled the sequential code (on the default Test 2 @standard_tests) using Perf @perf-profiler to determinate the cache miss percentage, and Callgrind @valgrind-profiler to estimate CPU cycles.
+To identify bottlenecks and determine where to focus our parallelization efforts, we profiled the sequential code (on the default Test 2 @standard_tests) using Perf @perf-profiler to determine the cache miss percentage, and Callgrind @valgrind-profiler to estimate CPU cycles.
 
 The *Perf profiling results* (full log in Appendix @app-perf-seq) indicate a very low cache-miss rate of *0.62%* (on test 2 @standard_tests).
 
@@ -47,9 +47,9 @@ The *Callgrind profiling results* (full log in Appendix @callgrind-cest) reveal 
 ) <treemap-seq>
 
 #linebreak()
-This aligns with the time complexity analysis, however, the high cost is also dependent by the fact that `update()` function contains "expensive" operations inside, including absolute value calculations, square roots, floating-point divisions, and conditional branches for threshold checks.
+This aligns with the time complexity analysis; however, the high cost also depends on the fact that the `update()` function contains "expensive" operations inside, including absolute value calculations, square roots, floating-point divisions, and conditional branches for threshold checks.
 
-This profiling helped us understand that the program is *compute bound* by the update function and it's guided our parallelization strategy: we focused primarily on distributing and optimizing the bombardment phase, while keeping the relaxation and peak detection phases correct.
+This profiling helped us understand that the program is *compute bound* by the update function and it guided our parallelization strategy: we focused primarily on distributing and optimizing the bombardment phase, while keeping the relaxation and peak detection phases correct.
 
 = MPI-OMP Implementation
 
@@ -59,7 +59,7 @@ As detailed in "Hardware Fine-Tuning" (@hardware-fine-tuning), MPI manages paral
 
 == Bombardment Phase Optimization <bomb-phase-optimization>
 
-As identified during the sequential profiling, the bombardment phase and specifically the `update()` function are the main computational bottleneck of the program. However optimizations can be applied to reduce the execution cost.
+As identified during the sequential profiling, the bombardment phase and specifically the `update()` function are the main computational bottleneck of the program. However, optimizations can be applied to reduce the execution cost.
 
 Before applying any modifications, we established a baseline using the `-O3` compilation flag. Running Test 2 @standard_tests on the cluster returned an average execution time of *13.280s*.
 
@@ -77,14 +77,14 @@ Similarly, the energy calculation per particle contained a constant division by 
 - *Before:* `energy_k = energy / layer_size / sqrtf(distance);`
 - *After:* `energy_k = precomputed_energy / sqrtf(distance);`
 
-*Result:* Evaluated in isolation, this modification reduced the execution time to *10.792s*, a *18.7%* improvement over the baseline.
+*Result:* Evaluated in isolation, this modification reduced the execution time to *10.792s*, an *18.7%* improvement over the baseline.
 
 === Square Root Lookup Table
-The most computationally expensive operation inside the `update()` function was the `sqrtf()` call. Since the maximum possible distance between a particle impact and any cell is strictly bounded by `layer_size`, and the distance is always an integer, we replaced the sqrt calculation with a precomputed lookup table. We allocated a array (`sqrt_table`) and populated it with the necessary square root values before to the simulation loops.
+The most computationally expensive operation inside the `update()` function was the `sqrtf()` call. Since the maximum possible distance between a particle impact and any cell is strictly bounded by `layer_size`, and the distance is always an integer, we replaced the sqrt calculation with a precomputed lookup table. We allocated an array (`sqrt_table`) and populated it with the necessary square root values before the simulation loops.
 - *Before:* `atenuacion = sqrtf((float)distance);`
 - *After:* `atenuacion = sqrt_table[distance];`
 
-*Result:* This optimization had the most impact, by dropping the execution time to *5.215s*, a *60.7%* improvement over the baseline.
+*Result:* This optimization had the most impact, dropping the execution time to *5.215s*, a *60.7%* improvement over the baseline.
 
 === Edge Case
 It is important to note that the benefit of the square root lookup table diminishes when the number of particles is extremely low compared to a massive layer size, due to the initial overhead of allocating and populating the array. For instance, in Test 8 @standard_tests, the un-optimized version executed in *3.136s*, while the table-optimized version took *3.209s*. This demonstrates that even in a worst-case scenario where the table initialization dominates, the computational costs remain effectively equivalent.
@@ -132,7 +132,7 @@ The MPI parallelization strategy was designed to maximize concurrency and minimi
 
 - *Layer Decomposition*: The global layer is partitioned into smaller chunks distributed among the MPI processes. Each process exclusively computes its local layer chunk. This ensures that the global array is never entirely allocated on a single node, improving memory scalability and locality.
 
-- *Chunk Boundaries Exchange*: To handle the dependencies between chunks during the *relaxation phase*, processes exchange only their boundary elements with neighboring ranks using non-blocking communications (`MPI_Isend` / `MPI_Irecv`). To hide communication latency.
+- *Chunk Boundaries Exchange*: To handle the dependencies between chunks during the *relaxation phase*, processes exchange only their boundary elements with neighboring ranks using non-blocking communications (`MPI_Isend` / `MPI_Irecv`) to hide communication latency.
 
 - *MaxLoc Global Reduction*: To find the maximum energy point in the layer after each wave, we execute a single collective reduction using the `MPI_MAXLOC` operation. This strategy finds both the maximum value and its exact position across the distributed layer without requiring multiple operations.
 
@@ -143,9 +143,9 @@ Before choosing to use layer decomposition, we considered parallelizing the work
 *Parallelizing over Storms*:
 - This approach limits scalability, as the maximum number of MPI processes cannot exceed the number of storms (which is typically very small).
 - It introduces significant load imbalance since some storms may contain more particles than others.
-- Merging the results would change the summation order. Due to the non associativity of floating point arithmetic, this alters the final results, violating the correctness constraints.
+- Merging the results would change the summation order. Due to the non-associativity of floating-point arithmetic, this alters the final results, violating the correctness constraints.
 
-*Parallelizing over Particles*: Processing particles in parallel would change the impact order, and due to the non associativity of floating point arithmetic, this results in slightly different values compared to the sequential algorithm, violating the correctness constraints.
+*Parallelizing over Particles*: Processing particles in parallel would change the impact order, and due to the non-associativity of floating-point arithmetic, this results in slightly different values compared to the sequential algorithm, violating the correctness constraints.
 
 === Replicated sqrt_table Initialization
 
@@ -155,17 +155,17 @@ We avoided parallelizing its creation via `MPI_Allgather` because network commun
 
 == OpenMP Parallelization <omp-parallelization>
 
-In this section shows how we used OpenMP and shared memory to parallelize the `sqrt_table` computation (@sqrt-table-omp), the Bombardment Phase (@bombardment-phase-omp), the Relaxation Phase (@relaxation-phase-omp) and in the end the Maximum Search (@maximum-search-phase-omp).
+This section shows how we used OpenMP and shared memory to parallelize the `sqrt_table` computation (@sqrt-table-omp), the Bombardment Phase (@bombardment-phase-omp), the Relaxation Phase (@relaxation-phase-omp) and in the end the Maximum Search (@maximum-search-phase-omp).
 
 === Sqrt Lookup Table Parallelization <sqrt-table-omp>
 
-We utilized a `#pragma omp parallel for shedule(static)` directive over the loop that precomputes the `sqrt_table`. This pragma automatically and evenly distributes the array initialization workload among the available OpenMP threads.
+We utilized a `#pragma omp parallel for schedule(static)` directive over the loop that precomputes the `sqrt_table`. This pragma automatically and evenly distributes the array initialization workload among the available OpenMP threads.
 
 === Bombardment Phase Parallelization <bombardment-phase-omp>
 
-The specific layer chunk assigned to a MPI process is further logically subdivided among the local OMP threads.
+The specific layer chunk assigned to an MPI process is further logically subdivided among the local OMP threads.
 
-Rather than using a standard `#pragma omp parallel for shedule(static)` constructs, we implemented a custom, manual partitioning scheme for the MPI chunk subdivision. This assigns each thread an exclusive, contiguous section of the MPI chunk to update.
+Rather than using a standard `#pragma omp parallel for schedule(static)` construct, we implemented a custom, manual partitioning scheme for the MPI chunk subdivision. This assigns each thread an exclusive, contiguous section of the MPI chunk to update.
 
 To achieve this, we created the `compute_chunk_bounds()` function, which calculates the `sub_global_start` and `sub_global_end` boundary indices for each thread's specific section.
 
@@ -185,9 +185,9 @@ Before settling on our manual partitioning strategy, we evaluated several standa
 
 === Relaxation Phase <relaxation-phase-omp>
 
-Since the relaxation phase loop iterations are not interdependent, they can be easily parallelized using a simple `#pragma omp parallel for shedule(static)`.
+Since the relaxation phase loop iterations are not interdependent, they can be easily parallelized using a simple `#pragma omp parallel for schedule(static)`.
 
-In this case we used `shedule(static)` since it guarantees an even workload distribution and leverages access locality to the `layer_chunk` and `layer_chunk_copy` to improve memory performance.
+In this case we used `schedule(static)` since it guarantees an even workload distribution and leverages access locality to the `layer_chunk` and `layer_chunk_copy` to improve memory performance.
 
 === Maximum Search <maximum-search-phase-omp>
 
@@ -201,9 +201,9 @@ This approach allows us to easily parallelize the search by applying the `#pragm
 
 == Vectorization
 
-To ensure efficient vectorization, we aligned all memory allocations to 64 bytes, which corresponds to cache line size and to the width of the vector registers. This was achieved using the `posix_memalign` function.
+To ensure efficient vectorization, we aligned all memory allocations to 64 bytes, which corresponds to the cache line size and to the width of the vector registers. This was achieved using the `posix_memalign` function.
 
-Most of the loops in code were already highly vectorizable because they contain no branching instructions, have no dependencies between iterations, and perform sequential memory accesses. In these cases we simply add the `simd` clause to our OpenMP directives, to tell the compiler that it is safe to generate SIMD instructions and vectorize the loop.
+Most of the loops in the code were already highly vectorizable because they contain no branching instructions, have no dependencies between iterations, and perform sequential memory accesses. In these cases we simply added the `simd` clause to our OpenMP directives, to tell the compiler that it is safe to generate SIMD instructions and vectorize the loop.
 
 === Bombardment Phase Vectorization
 
@@ -229,7 +229,7 @@ E_"min" / ("layer_size" dot sqrt(d_"max")) &< 0.001 / "layer_size" \
 1000 / ("layer_size" dot sqrt("layer_size")) &< 0.001 / "layer_size"
 $
 
-Since $"layer_size" > 0$, we can safely multiply both sides by `"layer_size"` to simplify the inequality:
+Since $"layer_size" > 0$, we can safely multiply both sides by `layer_size` to simplify the inequality:
 
 $
 1000 / sqrt("layer_size") &< 0.001 \
@@ -238,7 +238,7 @@ $
 "layer_size" &> 10^12
 $
 
-This proof demonstrates that the threshold condition will only ever be met if the `layer_size` exceeds $10^12$ (one trillion elements). Since an array this big will result in around 4TB of memory, this edge case is not realistic, so we can consider the threshold branch effectively *dead code*.
+This proof demonstrates that the threshold condition will only ever be met if the `layer_size` exceeds $10^12$ (one trillion elements). Since an array this big would require around 4TB of memory, this edge case is not realistic, so we can consider the threshold branch effectively *dead code*.
 
 
 
@@ -274,7 +274,7 @@ mpirun -np $MPI_RANKS --map-by ppr:1:numa:pe=${OMP_TH} --bind-to core ./mpi_omp
 
 === Section Profiling
 
-To profile our hybrid MPI-OpenMP implementation, we used `MPI_Wtime()` to measure execution time of each code section, and selected the result from the core with the maximum execution time.
+To profile our hybrid MPI-OpenMP implementation, we used `MPI_Wtime()` to measure the execution time of each code section, and selected the result from the core with the maximum execution time.
 
 #figure(
   table(
@@ -295,7 +295,7 @@ To profile our hybrid MPI-OpenMP implementation, we used `MPI_Wtime()` to measur
 
 These data indicate that the bombardment phase remains by far the most computationally expensive phase of the system in most cases, with the sole exception of Test 8 @standard_tests, which computes only 3 particles.
 
-Also is important to note that the Initialization Phase contains also the `sqrt_table` initialization, that's why in the Test 8 profiling is the main program bottleneck.
+It is also important to note that the Initialization Phase includes the `sqrt_table` initialization, which is why it is the main bottleneck in the Test 8 profiling.
 
 == Performance Analysis
 
@@ -338,7 +338,7 @@ These benchmarks were run on both the most basic and the most powerful available
     [7], [69.8 ms],  [66.5 ms],  [71.4 ms],  [1.4 ms],
     [8], [203.1 ms], [197.8 ms], [209.3 ms], [3.4 ms],
   ),
-  caption: [Default tests Execution Time (MPI-OpenMP) on best configuration (4 Nodes, 32 Proc, 128 Threads)]
+  caption: [Default tests Execution Time (MPI-OpenMP) on best configuration (4 Nodes, 32 Procs, 128 Threads)]
 ) <mpi-standard-best-table>
 
 #figure(
@@ -368,8 +368,8 @@ We targeted the following cluster configurations to see the impact of the hardwa
 
 #figure(
   image("images/mpi-omp/09_execution_time_heatmap_128_cores.png", width: 100%),
-  caption: [MPI-OpenMP 128 Execution Time],
-) <fig-128_ex-time>,
+  caption: [MPI-OpenMP 128 Execution Time (logarithmic color scale)],
+) <fig-128_ex-time>
 
 ==== Strong Scaling
 
@@ -407,36 +407,36 @@ This section shows how we managed to parallelize the simulator using the CUDA fr
 
 As we have seen in the profiling (@seq-profiling), this is the most computationally intensive phase, as the entire layer needs to interact with all the particles in a storm.
 
-To parallelize this we create the `layerUpdateKernel`. It spawns a thread for each layer cell, then each thread computes all the particle, updating his assigned cell.
+To parallelize this we created the `layerUpdateKernel`. It spawns a thread for each layer cell, then each thread computes all the particles, updating its assigned cell.
 
 Because this approach is heavily bound by the global memory accesses to read the particles, we implemented *tiling* on the particles array so that each tile can easily fit in *shared memory*.
 
 - *Cooperative Loading*: The particles of a storm are divided into tiles of `MAX_PARTICLES_PER_TILE`. Threads within a block cooperatively load a tile of particles from the slow global memory into the fast `__shared__` memory.
-- *Computation*: Once the tile is loaded each thread independently computes the energy contribution of all particles in the shared memory tile to its  assigned `layer` cell. This process is repeated until all tiles of the storm are processed.
+- *Computation*: Once the tile is loaded each thread independently computes the energy contribution of all particles in the shared memory tile to its assigned `layer` cell. This process is repeated until all tiles of the storm are processed.
 
 === Computing Optimizations
 
-Profiling the sequential code (@seq-profiling) revealed that division and sqrt operations are one of the primary performance bottleneck in this phase, so we implemented a few tactics to mitigate this:
+Profiling the sequential code (@seq-profiling) revealed that division and sqrt operations are one of the primary performance bottlenecks in this phase, so we implemented a few tactics to mitigate this:
 
 - *Threshold Pre-computation*: the threshold has been optimized in the same way as the MPI-OMP implementation by moving the constant division out of the loop.
 
-- *Particles Pre-computation*: We created the `energy_scale_kernel` to pre-compute the operation `energy * 1000.0f / layer_size` on the particles making them in the right scale for the bombardment phase, in this way we avoid repeated this computation for the same particle.
+- *Particles Pre-computation*: We created the `energy_scale_kernel` to pre-compute the operation `energy * 1000.0f / layer_size` on the particles, bringing them to the right scale for the bombardment phase and avoiding repeating this computation for the same particle.
 
- Unlike the MPI-OpenMP version, we chose not to use a precomputed square root lookup table. On a GPU, the latency of reading from the table in global memory is higher than computing `sqrtf()` directly.
+Unlike the MPI-OpenMP version, we chose not to use a precomputed square root lookup table. On a GPU, the latency of reading from the table in global memory is higher than computing `sqrtf()` directly.
 
 === Memory Optimizations
 
 *Removing Memcpy:* Originally after the bombardment phase a `cudaMemcpyDeviceToDevice` was required to duplicate the updated layer array into `layer_copy`. We eliminated this by modifying the `layerUpdateKernel` to read its initial state from `layer` but write its final accumulated output directly into `layer_copy`.
 
-*Energy Thread Accumulator:* To reduce the number of costly read/write accesses to global memory, each thread utilizes a local register variable (total_energy_to_add) as an energy accumulator. Rather than writing to the global layer array after computing each particle, the thread accumulates the energy locally. Then when the particles are all computed the result is moved from the accumulator to the `layer_copy` (global memory).
+*Energy Thread Accumulator:* To reduce the number of costly read/write accesses to global memory, each thread utilizes a local register variable (`total_energy_to_add`) as an energy accumulator. Rather than writing to the global layer array after computing each particle, the thread accumulates the energy locally. Then when the particles are all computed the result is moved from the accumulator to the `layer_copy` (global memory).
 
-*Reusable Particle Array:* Because the particles array for each storm are allocated on the host, they must be transferred to the device for the computation. Instead of allocating device memory for all storms at once, we allocate a single device array sized to contain the largest possible storm. In this way we reuse this array, overwriting it via host-to-device transfers as each new wave arrives, drastically reducing memory needed.
+*Reusable Particle Array:* Because the particles array for each storm is allocated on the host, they must be transferred to the device for the computation. Instead of allocating device memory for all storms at once, we allocate a single device array sized to contain the largest possible storm. In this way we reuse this array, overwriting it via host-to-device transfers as each new wave arrives, drastically reducing memory needed.
 
 == Relaxation Phase
 
-To parallelize the Relaxing Phase in CUDA we designed the `layer_stencil_kernel` which spawns a thread for each cell of the layer and then compute a 3-point stencil averaging the cells with its two neighbors.
+To parallelize the Relaxation Phase in CUDA we designed the `layer_stencil_kernel`, which spawns a thread for each cell of the layer and then computes a 3-point stencil averaging the cells with its two neighbors.
 
-To optimize the memory accesses we utilized the *Warp Shuffle Primitives* @warp-level-primitives-ref (`__shfl_up_sync` and `__shfl_down_sync`) that allow each thread to read the neighbors of the same warp values directly from their registers drastically reducing the accesses to the global memory.
+To optimize the memory accesses we utilized the *Warp Shuffle Primitives* @warp-level-primitives-ref (`__shfl_up_sync` and `__shfl_down_sync`) that allow each thread to read its neighbors' values directly from the registers of the other threads in the same warp, drastically reducing the accesses to the global memory.
 
 == Maximum Search Phase
 
@@ -446,9 +446,9 @@ During the program initialization, an array of `max_pos` structures named `d_blo
 
 The maximum search is executed in two phases:
 
-*Layer Reduction:* using the `layer_reduction_kernel` we associate to each block a section of the layer. The maximum value found by each block is then saved into the `d_block_local_max` array. Since the block size is set to 128 threads, this reduces the data size by a factor of 128.
+*Layer Reduction:* using the `layer_reduction_kernel` we assign each block a section of the layer. The maximum value found by each block is then saved into the `d_block_local_max` array. Since the block size is set to 128 threads, this reduces the data size by a factor of 128.
 
-*Iterative Reduction:* Depending on the size of the initial layer, the resulting `d_block_local_max` array may still contain multiple values. To find the absolute maximum, we apply the `max_reduction_kernel`. Instead of reading from the original layer, this kernel operates directly on the `d_block_local_max array`.
+*Iterative Reduction:* Depending on the size of the initial layer, the resulting `d_block_local_max` array may still contain multiple values. To find the absolute maximum, we apply the `max_reduction_kernel`. Instead of reading from the original layer, this kernel operates directly on the `d_block_local_max` array.
 
 This process is wrapped in a while loop inside the host code. Each iteration reduces the remaining data by another factor equal to the block size (128). The loop continues to launch the reduction kernel, until the data is reduced to a single `max_pos` value.
 
@@ -462,11 +462,11 @@ Both kernels use a shared-memory reduction on each block.
 
 - In the first step, the active thread count is halved. The first half of the threads in the block compare their stored value with the value located at an offset of `block_size/2`. The maximum of these two is saved. This halves the dataset of potential maximums.
 - The active thread count is divided by two again (e.g., `block_size/4`), and the remaining active threads compare their values with the new offset.
-- *Final Output:* This iterative halving continues until only one active thread per block (Thread 0) remains. Thread 0 now holds the absolute maximum for the entire block and writes this single `max_pos struct` to the output array in global memory.
+- *Final Output:* This iterative halving continues until only one active thread per block (Thread 0) remains. Thread 0 now holds the absolute maximum for the entire block and writes this single `max_pos` struct to the output array in global memory.
 
 === Possible Optimizations
 
-The maximum search phase could potentially be optimized further by implementing warp level reductions. This technique utilizes warp level primitives, such as `__shfl_down_sync()`, allowing threads within the same warp to exchange local maximums directly through fast hardware registers. This approach bypasses shared memory access and reduces the number of block level synchronization (`__syncthreads()`).
+The maximum search phase could potentially be optimized further by implementing warp-level reductions. This technique utilizes warp-level primitives, such as `__shfl_down_sync()`, allowing threads within the same warp to exchange local maximums directly through fast hardware registers. This approach bypasses shared memory access and reduces the number of block-level synchronizations (`__syncthreads()`).
 
 However, guided by our CUDA profiling (@cuda-profiling), we decided that this optimization was not necessary for typical workloads. The reduction phase accounts for a small fraction of the total execution time in standard scenarios:
 - Test 2 (Layer: 20k, Particles: 60k): $~0.24%$ of execution time
@@ -493,13 +493,13 @@ To profile our CUDA system, we primarily used CUDA events to measure the executi
     align: (left, right, right, right),
 table.header([*Section*], [*Test2*], [*Test7*], [*Test8*]),
 
-    [Total], [22,596ms (100%)], [70,063ms (100%)], [24,034ms (100%)],
-    [Energy Scaling],  [0,241ms (1,07%)], [0,246ms (0,35%)], [0,232ms (0,97%)],
-    [Bombardment],  [21,160ms (93,64%)], [68,107ms (97,21%)], [4,898ms (20,38%)],
-    [Relaxation],  [0,031ms (0,14%)], [0,092ms (0,13%)], [5,018ms (20,88%)],
-    [Maximum Search],  [0,056ms (0,25%)], [0,147ms (0,21%)], [7,490ms (31,16%)],
+    [Total], [22.596ms (100%)], [70.063ms (100%)], [24.034ms (100%)],
+    [Energy Scaling],  [0.241ms (1.07%)], [0.246ms (0.35%)], [0.232ms (0.97%)],
+    [Bombardment],  [21.160ms (93.64%)], [68.107ms (97.21%)], [4.898ms (20.38%)],
+    [Relaxation],  [0.031ms (0.14%)], [0.092ms (0.13%)], [5.018ms (20.88%)],
+    [Maximum Search],  [0.056ms (0.25%)], [0.147ms (0.21%)], [7.490ms (31.16%)],
   ),
-  caption: [CUDA Event time mensurations for each phase]
+  caption: [CUDA Event time measurements for each phase]
 )
 
 These data indicate that the bombardment phase remains by far the most computationally expensive phase of the system in most cases, with the sole exception of Test 8 @standard_tests, which computes only 3 particles.
@@ -508,11 +508,11 @@ Since we did not have access to the Nsight Compute and Nsight Systems profilers,
 
 *Bottleneck Solution:* One potential optimization is utilizing CUDA's fast reciprocal square root (`rsqrtf`). This would have allowed us to replace the expensive division and standard square root operations by converting the `energy / sqrtf(distance)` calculation into a much faster multiplication `energy * rsqrtf(distance)`.
 
-Testing showed this optimization would drastically reduce the execution time of Test 2 @standard_tests from $~22$ms down to just $~7$ms, we did not implement this change, as the loss in precision caused the output to fail our correctness constraints.
+Testing showed this optimization would drastically reduce the execution time of Test 2 @standard_tests from $~22$ms down to just $~7$ms. However, we did not implement this change, as the loss in precision caused the output to fail our correctness constraints.
 
 == Performance Analysis
 
-The program was executed on an NVIDIA RTX A6000 GPU. To test the system alongside the standard benchmarks provided for evaluation, we utilized the additional suite of 100 custom tests (.
+The program was executed on an NVIDIA RTX 6000 GPU. To test the system alongside the standard benchmarks provided for evaluation, we utilized the additional suite of 100 custom tests.
 
 === Standard Tests
 
@@ -520,14 +520,14 @@ The program was executed on an NVIDIA RTX A6000 GPU. To test the system alongsid
   table(
     columns: (auto, auto, auto, auto),
     align: (left, left, left, left),
-    table.header([*Test Name*], [Problem Size], [*Time*], [*Speedup*]),
+    table.header([*Test Name*], [*Problem Size*], [*Time*], [*Speedup*]),
 
     [Test 2], [L=20k P=60k], [22.6 ms], [588.0x],
     [Test 7], [L=1M P=45k], [70.4 ms], [1581x],
     [Test 8], [L=100M P=3], [23.8 ms], [144.5x],
   ),
   caption: [Execution Time (CUDA) and Speedup (seq/CUDA) of the relevant Standard tests]
-) <cache-perf-table>
+) <cuda-standard-table>
 
 === Custom Tests
 
@@ -535,7 +535,7 @@ This heat-map visualizes the execution times across the custom test suite:
 
 #figure(
   image("images/cuda/cuda_scaling_heatmap.png", width: 100%),
-  caption: [Heatmap visualizing CUDA execution times across different parameter configurations.]
+  caption: [Heatmap visualizing CUDA execution times across different parameter configurations (logarithmic color scale).]
 )
 
 Next, we analyzed the tests located on the diagonal of the heat-map, where the `layer_size` and `num_particles` are equal (Problem Size N). By comparing the execution times of these specific tests between the CUDA version and the sequential baseline, we determined the performance speedup of the CUDA implementation.
@@ -558,7 +558,7 @@ The sequential execution times are highly predictable: the execution time of the
 
 This predictability is crucial because it confirms that the escalating speedup observed in the CUDA version is not due to performance degradation in the sequential code at larger scales. Instead, it is driven purely by the increasing efficiency of the CUDA execution as the parallel workload grows.
 
-The rate of this speedup growth until the GPU's hardware resources become saturated. As demonstrated in the charts below, the scaling efficiency eventually levels off, stabilizing at a maximum speedup factor of approximately 2000x for the largest problem sizes.
+The speedup keeps growing until the GPU's hardware resources become saturated. As demonstrated in the charts above, the scaling efficiency eventually levels off, stabilizing at a maximum speedup factor of approximately 2000x for the largest problem sizes.
 ]
 
 #bibliography("refs.bib", title: "References")
@@ -594,7 +594,7 @@ This section contains the raw terminal outputs generated by *Perf* and *Callgrin
   [
     #figure(
       image("images/seq/callgrind-seq-image.png", width: 100%),
-      caption: [Callgrind output detailing instruction estimated execution counts.]
+      caption: [Callgrind output detailing estimated instruction execution counts.]
     ) <app-callgrind-seq>
   ]
 )

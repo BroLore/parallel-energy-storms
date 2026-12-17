@@ -1,14 +1,26 @@
 """
 Heatmap of CUDA execution time over the custom test suite
 (layer size x number of particles) for one block size.
+
+Both axes double at each step, so times span about three orders of magnitude.
+The color scale is logarithmic to match: on a linear scale almost every cell
+would sit at the dark end and only the top-right corner would show contrast.
 """
 import pandas as pd
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+from matplotlib.colors import LogNorm
+from matplotlib.ticker import FuncFormatter, LogLocator
 import seaborn as sns
 import sys
 import os
+
+
+# Cells at or above this point of the color scale (0 = darkest, 1 = brightest)
+# get black numbers, darker cells white. 0.74 is where magma turns orange.
+BLACK_TEXT_FROM = 0.74
+
 
 def generate_plots(csv_file, output_dir, block_size=128):
     # --- Load and Clean the Data ---
@@ -44,16 +56,26 @@ def generate_plots(csv_file, output_dir, block_size=128):
 
     plt.figure(figsize=(12, 10))
     
-    # --- CHANGED: Assigned the heatmap to 'ax' so we can modify the colorbar ---
-    ax = sns.heatmap(pivot_table, annot=True, fmt=".4f", cmap='magma')
-    
-    # --- CHANGED: Grabbed the colorbar and set a bold label ---
+    # Logarithmic color scale over the full range of measured times
+    norm = LogNorm(vmin=pivot_table.min().min(), vmax=pivot_table.max().max())
+    cmap = plt.get_cmap('magma')
+    ax = sns.heatmap(pivot_table, annot=True, fmt=".4f", cmap=cmap, norm=norm)
+
+    # Seaborn only switches to dark text on very light cells, which leaves
+    # white numbers on the pink/orange cells. Use our own cut-off instead.
+    for text in ax.texts:
+        x, y = text.get_position()
+        value = pivot_table.iloc[int(y), int(x)]
+        text.set_color('black' if norm(value) >= BLACK_TEXT_FROM else 'white')
+
+    # Colorbar: one labelled tick per decade, written as plain seconds
     cbar = ax.collections[0].colorbar
-    cbar.set_label('Average Time (seconds)', fontweight='bold')
+    cbar.ax.yaxis.set_major_locator(LogLocator(base=10))
+    cbar.ax.yaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{v:g}"))
+    cbar.set_label('Average Time (seconds, log scale)', fontweight='bold')
     
     plt.title(f'Execution Time Scaling Heatmap (Block Size = {block_size})', fontsize=16, fontweight='bold')
     
-    # X and Y labels already bolded
     plt.xlabel('Layer Size', fontsize=12, fontweight='bold')
     plt.ylabel('Number of Particles', fontsize=12, fontweight='bold')
     
