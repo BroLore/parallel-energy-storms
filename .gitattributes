@@ -1,0 +1,4 @@
+# Keep GitHub's language bar on the simulator itself: the test/plot scripts
+# and the report are excluded from the language statistics.
+testing/** linguist-vendored
+report/**  linguist-documentation
